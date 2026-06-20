@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+
+{% block title %}Delivery Locations - {{ building.name }}{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+    <h1 style="margin-bottom: 0;">Delivery Locations</h1>
+    <a href="{% url 'delivery_location_add' building_slug=building.slug %}" class="btn">Add Location</a>
+</div>
+
+<div class="card">
+    {% for loc in locations %}
+    <div style="padding: 0.6rem 0; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; align-items: center;">
+        <strong>{{ loc.name }}</strong>
+        <a href="{% url 'delivery_location_delete' building_slug=building.slug pk=loc.pk %}" class="btn btn-sm btn-danger">Remove</a>
+    </div>
+    {% empty %}
+    <p style="color: #888;">No delivery locations configured. Add some to get started.</p>
+    {% endfor %}
+</div>
+
+<a href="{% url 'building_dashboard' building_slug=building.slug %}" class="btn" style="background: #95a5a6; margin-top: 1rem;">Back to Dashboard</a>
+{% endblock %}

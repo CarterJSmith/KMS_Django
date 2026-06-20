@@ -1,0 +1,8 @@
+Django==6.0.5
+asgiref==3.11.1
+sqlparse==0.5.5
+tzdata==2026.2
+psycopg2-binary==2.9.12
+gunicorn==23.0.0
+django-storages==1.14.4
+boto3==1.35.0

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block title %}Delivery Queue - {{ building.name }}{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+    <h1 style="margin-bottom: 0;">Delivery Queue</h1>
+    <span style="color: #888; font-size: 0.9rem;">{{ orders|length }} order{{ orders|length|pluralize }} ready</span>
+</div>
+
+{% for order in orders %}
+<div class="card" style="border-left: 4px solid #2b8a3e;">
+    <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+        <div style="flex: 1;">
+            <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.5rem;">
+                <strong style="font-size: 1.1rem;">#{{ order.pk }}</strong>
+                <span style="color: #999; font-size: 0.85rem;">{{ order.created_at|timesince }} ago</span>
+            </div>
+            <div style="font-size: 1rem; margin-bottom: 0.25rem;"><strong>{{ order.customer_name }}</strong></div>
+            {% if order.delivery_location %}
+            <div style="font-size: 0.95rem; color: #e67700; margin-bottom: 0.25rem;">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: -2px;"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                {{ order.delivery_location.name }}
+            </div>
+            {% endif %}
+            <div style="color: #666; margin-bottom: 0.25rem;">{{ order.items_display }}</div>
+            <div style="font-size: 0.85rem; color: #888;">Placed by {{ order.created_by.username }}</div>
+        </div>
+        <div style="text-align: right;">
+            <div style="font-weight: 600; font-size: 1.1rem; margin-bottom: 0.75rem;">${{ order.total }}</div>
+            <form method="post" action="{% url 'order_mark_delivered' building_slug=building.slug pk=order.pk %}">
+                {% csrf_token %}
+                <button type="submit" class="btn" style="background: #2b8a3e;">Mark Delivered</button>
+            </form>
+        </div>
+    </div>
+</div>
+{% empty %}
+<div class="card"><p style="color: #888;">No orders ready for delivery right now.</p></div>
+{% endfor %}
+
+<a href="{% url 'building_dashboard' building_slug=building.slug %}" class="btn" style="background: #95a5a6; margin-top: 1rem;">Back to Dashboard</a>
+{% endblock %}

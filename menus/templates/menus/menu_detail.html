@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}{{ menu.name }} - {{ building.name }}{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+    <h1 style="margin-bottom: 0;">{{ menu.name }}</h1>
+    <div>
+        <a href="{% url 'menu_item_add' building_slug=building.slug menu_pk=menu.pk %}" class="btn">Add Item</a>
+        <a href="{% url 'menu_edit' building_slug=building.slug pk=menu.pk %}" class="btn btn-sm" style="margin-left: 0.25rem;">Edit Menu</a>
+    </div>
+</div>
+<p style="color: #888; margin-bottom: 1.5rem;">
+    {% if menu.is_static %}
+    <span style="padding: 0.2rem 0.6rem; border-radius: 12px; font-size: 0.8rem; font-weight: 500; background: #d3f9d8; color: #2b8a3e;">Always Available</span>
+    {% else %}
+    {{ menu.start_date }} – {{ menu.end_date }}
+    <span style="padding: 0.2rem 0.6rem; border-radius: 12px; font-size: 0.8rem; font-weight: 500; margin-left: 0.5rem;
+        {% if menu.status == 'active' %}background: #dbe4ff; color: #364fc7;
+        {% elif menu.status == 'staged' %}background: #fff9db; color: #e67700;
+        {% else %}background: #e9ecef; color: #495057;{% endif %}">
+        {{ menu.status|title }}
+    </span>
+    {% endif %}
+</p>
+
+{% for group_name, items in grouped_items.items %}
+<div class="card" style="margin-bottom: 1rem;">
+    <h2 style="margin-bottom: 0.75rem;">{{ group_name }}</h2>
+    {% for item in items %}
+    <div style="padding: 0.6rem 0; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; align-items: center;">
+        <div>
+            <strong>{{ item.name }}</strong>
+            {% if item.description %}<span style="color: #888;"> — {{ item.description }}</span>{% endif %}
+        </div>
+        <div style="display: flex; align-items: center; gap: 0.5rem;">
+            <span style="font-weight: 500;">${{ item.price }}</span>
+            <a href="{% url 'menu_item_edit' building_slug=building.slug menu_pk=menu.pk pk=item.pk %}" class="btn btn-sm">Edit</a>
+            <a href="{% url 'menu_item_delete' building_slug=building.slug menu_pk=menu.pk pk=item.pk %}" class="btn btn-sm btn-danger">Remove</a>
+        </div>
+    </div>
+    {% empty %}
+    <p style="color: #888;">No items yet.</p>
+    {% endfor %}
+</div>
+{% endfor %}
+
+<a href="{% url 'menu_list' building_slug=building.slug %}" class="btn" style="background: #95a5a6; margin-top: 1rem;">Back to Menus</a>
+{% endblock %}

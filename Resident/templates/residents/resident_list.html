@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+
+{% block title %}Residents - {{ building.name }}{% endblock %}
+
+{% block content %}
+<h1>Residents - {{ building.name }}</h1>
+
+{% if can_add %}
+<a href="{% url 'resident_add' building_slug=building.slug %}" class="btn" style="margin-bottom: 1rem;">Add Resident</a>
+{% endif %}
+
+<div class="card">
+    {% for resident in residents %}
+    <div style="padding: 0.75rem 0; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; align-items: center;">
+        <div>
+            <a href="{% url 'resident_detail' building_slug=building.slug pk=resident.pk %}" style="color: #333; text-decoration: none;"><strong>{{ resident.firstname }} {{ resident.lastname }}</strong></a> — Room {{ resident.roomNum }}
+        </div>
+        <div>
+            {% if can_edit %}
+            <a href="{% url 'resident_edit' building_slug=building.slug pk=resident.pk %}" class="btn btn-sm">Edit</a>
+            {% endif %}
+            {% if can_delete %}
+            <a href="{% url 'resident_delete' building_slug=building.slug pk=resident.pk %}" class="btn btn-sm btn-danger">Remove</a>
+            {% endif %}
+        </div>
+    </div>
+    {% empty %}
+    <p>No residents found for this building.</p>
+    {% endfor %}
+</div>
+<a href="{% url 'building_dashboard' building_slug=building.slug %}" class="btn" style="margin-top: 1rem;">Back to Dashboard</a>
+{% endblock %}

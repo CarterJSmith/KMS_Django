@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+
+{% block title %}Place Order - {{ building.name }}{% endblock %}
+
+{% block content %}
+<h1>Place Order</h1>
+
+{% if error %}
+<p style="color: #e74c3c; margin-bottom: 1rem;">{{ error }}</p>
+{% endif %}
+
+<form method="post">
+    {% csrf_token %}
+
+    <div class="card">
+        <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+            <div style="flex: 1; min-width: 200px; position: relative;">
+                <label style="display: block; margin-bottom: 0.25rem; font-weight: 500;">Order For</label>
+                <input type="text" id="resident-search" class="form-input" placeholder="Search residents..." autocomplete="off">
+                <input type="hidden" name="resident" id="resident-id" value="">
+                <div id="resident-results" style="display:none; position:absolute; z-index:10; background:white; border:1px solid #ddd; border-top:none; border-radius:0 0 4px 4px; max-height:200px; overflow-y:auto; width:100%; box-shadow:0 4px 6px rgba(0,0,0,0.1);"></div>
+            </div>
+            <div style="flex: 1; min-width: 200px;" id="custom-name-field">
+                <label style="display: block; margin-bottom: 0.25rem; font-weight: 500;">Customer Name</label>
+                <input type="text" name="customer_name" class="form-input" placeholder="{{ user.get_full_name|default:user.username }}">
+                <p style="color:#888; font-size:0.8rem; margin-top:0.25rem;">Leave blank if resident selected above</p>
+            </div>
+            <div style="flex: 1; min-width: 200px;">
+                <label style="display: block; margin-bottom: 0.25rem; font-weight: 500;">Delivery Location</label>
+                <select name="delivery_location" class="form-input">
+                    <option value="">-- Select --</option>
+                    {% for loc in locations %}
+                    <option value="{{ loc.pk }}">{{ loc.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+    </div>
+
+    {% for entry in menu_data %}
+    <div class="card" style="margin-top: 1rem;">
+        <h2 style="margin-bottom: 0.25rem;">{{ entry.menu.name }}</h2>
+        {% if entry.menu.is_static %}
+        <p style="color: #888; font-size: 0.85rem; margin-bottom: 1rem;">Always Available</p>
+        {% else %}
+        <p style="color: #888; font-size: 0.85rem; margin-bottom: 1rem;">{{ entry.menu.start_date }} – {{ entry.menu.end_date }}</p>
+        {% endif %}
+
+        {% for group in entry.groups %}
+        {% if group.label %}
+        <h3 style="font-size: 0.95rem; color: #555; margin: 1rem 0 0.5rem; border-bottom: 1px solid #eee; padding-bottom: 0.25rem;">{{ group.label }}</h3>
+        {% endif %}
+        {% for item in group.items %}
+        <label style="display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0; border-bottom: 1px solid #f5f5f5; cursor: pointer;">
+            <input type="checkbox" name="items" value="{{ item.pk }}">
+            <span style="flex: 1;">
+                <strong>{{ item.name }}</strong>
+                {% if item.description %}<span style="color: #888;"> — {{ item.description }}</span>{% endif %}
+            </span>
+            <span style="color: #888; min-width: 50px; text-align: right;">${{ item.price }}</span>
+            <input type="number" name="qty_{{ item.pk }}" value="1" min="1" max="20" style="width: 60px; padding: 0.25rem; border: 1px solid #ddd; border-radius: 4px; text-align: center;">
+        </label>
+        {% endfor %}
+        {% endfor %}
+    </div>
+    {% empty %}
+    <div class="card" style="margin-top: 1rem;">
+        <p style="color: #888;">No active menus available right now.</p>
+    </div>
+    {% endfor %}
+
+    {% if menu_data %}
+    <div style="margin-top: 1.5rem; display: flex; gap: 0.5rem;">
+        <button type="submit" class="btn" style="background: #2b8a3e;">Place Order</button>
+        <a href="{% url 'building_dashboard' building_slug=building.slug %}" class="btn" style="background: #95a5a6;">Cancel</a>
+    </div>
+    {% endif %}
+</form>
+
+<script>
+(function() {
+    var residents = [
+        {% for r in residents %}
+        {id: "{{ r.pk }}", name: "{{ r.firstname }} {{ r.lastname }}", room: "{{ r.roomNum }}"},
+        {% endfor %}
+    ];
+    var input = document.getElementById('resident-search');
+    var hidden = document.getElementById('resident-id');
+    var results = document.getElementById('resident-results');
+    var nameField = document.getElementById('custom-name-field');
+
+    input.addEventListener('input', function() {
+        var q = this.value.toLowerCase();
+        hidden.value = '';
+        nameField.style.display = 'block';
+        if (!q) { results.style.display = 'none'; return; }
+        var matches = residents.filter(function(r) {
+            return r.name.toLowerCase().indexOf(q) !== -1 || r.room.toLowerCase().indexOf(q) !== -1;
+        });
+        if (!matches.length) {
+            results.innerHTML = '<div style="padding:0.5rem 0.75rem;color:#888;">No residents found</div>';
+            results.style.display = 'block';
+            return;
+        }
+        results.innerHTML = matches.slice(0, 20).map(function(r) {
+            return '<div class="resident-option" data-id="' + r.id + '" data-name="' + r.name + '" style="padding:0.5rem 0.75rem;cursor:pointer;border-bottom:1px solid #f0f0f0;">'
+                + '<strong>' + r.name + '</strong> <span style="color:#888;">Room ' + r.room + '</span></div>';
+        }).join('');
+        results.style.display = 'block';
+    });
+
+    results.addEventListener('click', function(e) {
+        var opt = e.target.closest('.resident-option');
+        if (!opt) return;
+        hidden.value = opt.dataset.id;
+        input.value = opt.dataset.name;
+        results.style.display = 'none';
+        nameField.style.display = 'none';
+    });
+
+    document.addEventListener('click', function(e) {
+        if (!e.target.closest('#resident-search') && !e.target.closest('#resident-results')) {
+            results.style.display = 'none';
+        }
+    });
+
+    input.addEventListener('focus', function() {
+        if (this.value) this.dispatchEvent(new Event('input'));
+    });
+})();
+</script>
+{% endblock %}

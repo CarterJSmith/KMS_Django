@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+
+{% block title %}Remove Item - {{ menu.name }}{% endblock %}
+
+{% block content %}
+<h1>Remove Item</h1>
+<div class="card">
+    <p>Are you sure you want to remove <strong>{{ item.name }}</strong> from {{ menu.name }}?</p>
+    <form method="post" style="margin-top: 1rem;">
+        {% csrf_token %}
+        <div style="display: flex; gap: 0.5rem;">
+            <button type="submit" class="btn btn-danger">Yes, Remove</button>
+            <a href="{% url 'menu_detail' building_slug=building.slug pk=menu.pk %}" class="btn" style="background: #95a5a6;">Cancel</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

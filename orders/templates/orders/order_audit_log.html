@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+
+{% block title %}Order #{{ order.pk }} Audit Log - {{ building.name }}{% endblock %}
+
+{% block content %}
+<h1>Order #{{ order.pk }} — Audit Log</h1>
+
+<div class="card">
+    <h2 style="font-size: 1rem; color: #888; margin-bottom: 0.75rem;">Order Details</h2>
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 2rem;">
+        <div><strong>Customer:</strong> {{ order.customer_name }}</div>
+        <div><strong>Placed by:</strong> {% if order.created_by %}{{ order.created_by.username }}{% else %}—{% endif %}</div>
+        <div><strong>Items:</strong> {{ order.items_display }}</div>
+        <div><strong>Total:</strong> ${{ order.total }}</div>
+        <div><strong>Delivery Location:</strong> {% if order.delivery_location %}{{ order.delivery_location.name }}{% else %}—{% endif %}</div>
+        <div><strong>Resident:</strong> {% if order.resident %}{{ order.resident.firstname }} {{ order.resident.lastname }} (Room {{ order.resident.roomNum }}){% else %}—{% endif %}</div>
+        <div><strong>Current Status:</strong>
+            <span style="padding: 0.2rem 0.6rem; border-radius: 12px; font-size: 0.8rem; font-weight: 500;
+                {% if order.status == 'pending' %}background: #fff9db; color: #e67700;
+                {% elif order.status == 'confirmed' %}background: #dbe4ff; color: #364fc7;
+                {% elif order.status == 'preparing' %}background: #f3d9fa; color: #862e9c;
+                {% elif order.status == 'ready' %}background: #d3f9d8; color: #2b8a3e;
+                {% elif order.status == 'fulfilled' %}background: #e9ecef; color: #495057;
+                {% elif order.status == 'cancelled' %}background: #ffe3e3; color: #c92a2a;
+                {% endif %}">{{ order.get_status_display }}</span>
+        </div>
+        <div><strong>Created:</strong> {{ order.created_at }}</div>
+    </div>
+</div>
+
+<div class="card">
+    <h2 style="font-size: 1rem; color: #888; margin-bottom: 0.75rem;">Status History</h2>
+    <table style="width: 100%; border-collapse: collapse;">
+        <thead>
+            <tr style="border-bottom: 2px solid #ddd; text-align: left;">
+                <th style="padding: 0.6rem;">Time</th>
+                <th style="padding: 0.6rem;">From</th>
+                <th style="padding: 0.6rem;">To</th>
+                <th style="padding: 0.6rem;">Changed By</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr style="border-bottom: 1px solid #eee; background: #fafafa;">
+                <td style="padding: 0.6rem;">{{ order.created_at }}</td>
+                <td style="padding: 0.6rem;">—</td>
+                <td style="padding: 0.6rem;"><span style="padding: 0.15rem 0.5rem; border-radius: 12px; font-size: 0.8rem; background: #fff9db; color: #e67700;">Pending</span></td>
+                <td style="padding: 0.6rem;">{% if order.created_by %}{{ order.created_by.username }}{% else %}—{% endif %} (placed order)</td>
+            </tr>
+            {% for change in changes %}
+            <tr style="border-bottom: 1px solid #eee;">
+                <td style="padding: 0.6rem;">{{ change.changed_at }}</td>
+                <td style="padding: 0.6rem;">
+                    <span style="padding: 0.15rem 0.5rem; border-radius: 12px; font-size: 0.8rem;
+                        {% if change.old_status == 'pending' %}background: #fff9db; color: #e67700;
+                        {% elif change.old_status == 'confirmed' %}background: #dbe4ff; color: #364fc7;
+                        {% elif change.old_status == 'preparing' %}background: #f3d9fa; color: #862e9c;
+                        {% elif change.old_status == 'ready' %}background: #d3f9d8; color: #2b8a3e;
+                        {% elif change.old_status == 'fulfilled' %}background: #e9ecef; color: #495057;
+                        {% elif change.old_status == 'cancelled' %}background: #ffe3e3; color: #c92a2a;
+                        {% endif %}">{{ change.get_old_status_display }}</span>
+                </td>
+                <td style="padding: 0.6rem;">
+                    <span style="padding: 0.15rem 0.5rem; border-radius: 12px; font-size: 0.8rem;
+                        {% if change.new_status == 'pending' %}background: #fff9db; color: #e67700;
+                        {% elif change.new_status == 'confirmed' %}background: #dbe4ff; color: #364fc7;
+                        {% elif change.new_status == 'preparing' %}background: #f3d9fa; color: #862e9c;
+                        {% elif change.new_status == 'ready' %}background: #d3f9d8; color: #2b8a3e;
+                        {% elif change.new_status == 'fulfilled' %}background: #e9ecef; color: #495057;
+                        {% elif change.new_status == 'cancelled' %}background: #ffe3e3; color: #c92a2a;
+                        {% endif %}">{{ change.get_new_status_display }}</span>
+                </td>
+                <td style="padding: 0.6rem;">{% if change.changed_by %}{{ change.changed_by.username }}{% else %}—{% endif %}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="4" style="padding: 0.6rem; color: #888;">No status changes recorded yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<a href="{% url 'order_list' building_slug=building.slug %}" class="btn" style="background: #95a5a6; margin-top: 1rem;">Back to All Orders</a>
+{% endblock %}

@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+
+{% block title %}All Orders - {{ building.name }}{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+    <h1 style="margin-bottom: 0;">All Orders - {{ building.name }}</h1>
+    <a href="{% url 'order_board' building_slug=building.slug %}" class="btn">Order Board</a>
+</div>
+
+<div class="card" style="overflow-x: auto;">
+    <table style="width: 100%; border-collapse: collapse;">
+        <thead>
+            <tr style="border-bottom: 2px solid #ddd; text-align: left;">
+                <th style="padding: 0.75rem;">Order #</th>
+                <th style="padding: 0.75rem;">Customer</th>
+                <th style="padding: 0.75rem;">Items</th>
+                <th style="padding: 0.75rem;">Location</th>
+                <th style="padding: 0.75rem;">Total</th>
+                <th style="padding: 0.75rem;">Status</th>
+                <th style="padding: 0.75rem;">Placed By</th>
+                <th style="padding: 0.75rem;">Created</th>
+                <th style="padding: 0.75rem;"></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for order in orders %}
+            <tr style="border-bottom: 1px solid #eee;">
+                <td style="padding: 0.75rem;">#{{ order.pk }}</td>
+                <td style="padding: 0.75rem;">{{ order.customer_name }}</td>
+                <td style="padding: 0.75rem;">{{ order.items_display }}</td>
+                <td style="padding: 0.75rem;">{% if order.delivery_location %}{{ order.delivery_location.name }}{% else %}—{% endif %}</td>
+                <td style="padding: 0.75rem;">${{ order.total }}</td>
+                <td style="padding: 0.75rem;">
+                    <span style="padding: 0.2rem 0.6rem; border-radius: 12px; font-size: 0.8rem; font-weight: 500;
+                        {% if order.status == 'pending' %}background: #fff9db; color: #e67700;
+                        {% elif order.status == 'confirmed' %}background: #dbe4ff; color: #364fc7;
+                        {% elif order.status == 'preparing' %}background: #f3d9fa; color: #862e9c;
+                        {% elif order.status == 'ready' %}background: #d3f9d8; color: #2b8a3e;
+                        {% elif order.status == 'fulfilled' %}background: #e9ecef; color: #495057;
+                        {% elif order.status == 'cancelled' %}background: #ffe3e3; color: #c92a2a;
+                        {% endif %}">
+                        {{ order.get_status_display }}
+                    </span>
+                </td>
+                <td style="padding: 0.75rem;">{% if order.created_by %}{{ order.created_by.username }}{% else %}—{% endif %}</td>
+                <td style="padding: 0.75rem; color: #888; font-size: 0.9rem;">{{ order.created_at|timesince }} ago</td>
+                <td style="padding: 0.75rem;"><a href="{% url 'order_audit_log' building_slug=building.slug pk=order.pk %}" class="btn btn-sm" style="background: #6c757d;">Audit</a></td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="8" style="padding: 1.5rem; text-align: center; color: #888;">No orders yet.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<a href="{% url 'building_dashboard' building_slug=building.slug %}" class="btn" style="background: #95a5a6; margin-top: 1rem;">Back to Dashboard</a>
+{% endblock %}

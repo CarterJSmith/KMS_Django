@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+
+{% block title %}Order Board - {{ building.name }}{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+    <h1 style="margin-bottom: 0;">Order Board</h1>
+    <span style="color: #888; font-size: 0.9rem;">Auto-refreshes every 15s</span>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem;">
+    {% for col in columns %}
+    <div>
+        <div style="padding: 0.5rem 1rem; border-radius: 6px 6px 0 0; font-weight: 600;
+            {% if col.status == 'pending' %}background: #fff9db; color: #e67700;
+            {% elif col.status == 'preparing' %}background: #f3d9fa; color: #862e9c;
+            {% elif col.status == 'ready' %}background: #d3f9d8; color: #2b8a3e;
+            {% endif %}">
+            {{ col.label }} ({{ col.orders|length }})
+        </div>
+        <div style="background: #fafafa; border: 1px solid #eee; border-top: none; border-radius: 0 0 6px 6px; padding: 0.5rem; min-height: 200px;">
+            {% for order in col.orders %}
+            <div class="card" style="margin-bottom: 0.75rem; padding: 1rem;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                    <strong style="color: #555;">#{{ order.pk }}</strong>
+                    <span style="color: #999; font-size: 0.8rem;">{{ order.created_at|timesince }} ago</span>
+                </div>
+                <div style="margin-bottom: 0.25rem;">{{ order.customer_name }}</div>
+                {% if order.delivery_location %}
+                <div style="font-size: 0.8rem; color: #e67700; margin-bottom: 0.25rem;">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: -1px;"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                    {{ order.delivery_location.name }}
+                </div>
+                {% endif %}
+                <div style="color: #666; font-size: 0.9rem; margin-bottom: 0.25rem;">{{ order.items_display }}</div>
+                {% if order.created_by %}
+                <div style="font-size: 0.75rem; color: #aaa; margin-bottom: 0.5rem;">Placed by {{ order.created_by.username }}</div>
+                {% endif %}
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <strong>${{ order.total }}</strong>
+                    <div>
+                        {% if col.status == 'pending' %}
+                        <form method="post" action="{% url 'order_update_status' building_slug=building.slug pk=order.pk %}" style="display: inline;">
+                            {% csrf_token %}
+                            <input type="hidden" name="status" value="preparing">
+                            <button type="submit" class="btn" style="background: #862e9c; font-size: 0.8rem; padding: 0.25rem 0.75rem;">Start Preparing</button>
+                        </form>
+                        <form method="post" action="{% url 'order_update_status' building_slug=building.slug pk=order.pk %}" style="display: inline; margin-left: 0.25rem;">
+                            {% csrf_token %}
+                            <input type="hidden" name="status" value="cancelled">
+                            <button type="submit" style="background: none; border: none; color: #e74c3c; cursor: pointer; font-size: 0.8rem;">Cancel</button>
+                        </form>
+                        {% elif col.status == 'preparing' %}
+                        <form method="post" action="{% url 'order_update_status' building_slug=building.slug pk=order.pk %}" style="display: inline;">
+                            {% csrf_token %}
+                            <input type="hidden" name="status" value="ready">
+                            <button type="submit" class="btn" style="background: #2b8a3e; font-size: 0.8rem; padding: 0.25rem 0.75rem;">Mark Ready</button>
+                        </form>
+                        {% elif col.status == 'ready' %}
+                        <span style="font-size: 0.8rem; color: #2b8a3e; font-weight: 500;">Awaiting delivery</span>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<div style="margin-top: 1.5rem;">
+    <a href="{% url 'order_list' building_slug=building.slug %}" class="btn" style="background: #6c757d;">All Orders</a>
+    <a href="{% url 'building_dashboard' building_slug=building.slug %}" class="btn" style="background: #95a5a6; margin-left: 0.5rem;">Back to Dashboard</a>
+</div>
+
+<script>
+setTimeout(function() { location.reload(); }, 15000);
+</script>
+{% endblock %}

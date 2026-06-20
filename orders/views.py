@@ -1,0 +1,336 @@
+from decimal import Decimal
+
+from django.core.exceptions import PermissionDenied
+from django.http import Http404, JsonResponse
+from django.shortcuts import get_object_or_404, redirect
+from django.template.response import TemplateResponse
+
+from buildings.models import Building
+from menus.models import Menu, MenuItem
+from Resident.models import Resident
+
+from .forms import DeliveryLocationForm
+from .models import (
+    DeliveryLocation,
+    Notification,
+    Order,
+    OrderItem,
+    OrderStatusChange,
+)
+
+
+def _get_building_or_404(request, building_slug):
+    building = get_object_or_404(Building, slug=building_slug)
+    if not request.user.can_access_building(building):
+        raise Http404
+    return building
+
+
+def _check_cook_or_manager(request, building_slug):
+    building = _get_building_or_404(request, building_slug)
+    user = request.user
+    if not (user.is_superuser or user.groups.filter(name__in=['cook', 'manager']).exists()):
+        raise PermissionDenied
+    return building
+
+
+def _check_manager(request, building_slug):
+    building = _get_building_or_404(request, building_slug)
+    if not (request.user.is_superuser or request.user.groups.filter(name='manager').exists()):
+        raise PermissionDenied
+    return building
+
+
+# --- Order placement ---
+
+MEAL_ORDER = ['breakfast', 'lunch', 'dinner']
+
+
+def _group_menu_items(menu):
+    """Group items by meal type in breakfast, lunch, dinner order."""
+    items = list(menu.items.all())
+    if menu.is_static:
+        return [{'label': None, 'items': items}]
+    groups = []
+    for meal in MEAL_ORDER:
+        label = dict(MenuItem.MealType.choices).get(meal, meal.title())
+        meal_items = [i for i in items if i.meal_type == meal]
+        if meal_items:
+            groups.append({'label': label, 'items': meal_items})
+    return groups
+
+
+def place_order(request, building_slug):
+    building = _get_building_or_404(request, building_slug)
+    menus = Menu.objects.filter(building=building).prefetch_related('items')
+    active_menus = [m for m in menus if m.status == 'active']
+    locations = DeliveryLocation.objects.filter(building=building)
+    residents = Resident.objects.filter(building=building).order_by('lastname', 'firstname')
+
+    menu_data = []
+    for menu in active_menus:
+        menu_data.append({
+            'menu': menu,
+            'groups': _group_menu_items(menu),
+        })
+
+    if request.method == 'POST':
+        resident_id = request.POST.get('resident')
+        customer_name = request.POST.get('customer_name', '').strip()
+        location_id = request.POST.get('delivery_location')
+
+        resident = None
+        if resident_id:
+            resident = Resident.objects.filter(pk=resident_id, building=building).first()
+            if resident:
+                customer_name = f"{resident.firstname} {resident.lastname}"
+
+        if not customer_name:
+            customer_name = request.user.get_full_name() or request.user.username
+
+        location = None
+        if location_id:
+            location = DeliveryLocation.objects.filter(pk=location_id, building=building).first()
+
+        item_ids = request.POST.getlist('items')
+        quantities = {}
+        for item_id in item_ids:
+            qty = request.POST.get(f'qty_{item_id}', '1')
+            try:
+                quantities[int(item_id)] = max(1, int(qty))
+            except (ValueError, TypeError):
+                quantities[int(item_id)] = 1
+
+        if not quantities:
+            return TemplateResponse(request, 'orders/place_order.html', {
+                'building': building,
+                'menu_data': menu_data,
+                'locations': locations,
+                'residents': residents,
+                'error': 'Please select at least one item.',
+            })
+
+        selected_items = MenuItem.objects.filter(pk__in=quantities.keys())
+        total = Decimal('0')
+        order = Order.objects.create(
+            building=building,
+            resident=resident,
+            customer_name=customer_name,
+            delivery_location=location,
+            created_by=request.user,
+            status=Order.Status.PENDING,
+        )
+        for mi in selected_items:
+            qty = quantities[mi.pk]
+            OrderItem.objects.create(
+                order=order,
+                menu_item=mi,
+                menu_item_name=mi.name,
+                price=mi.price,
+                quantity=qty,
+            )
+            total += mi.price * qty
+        order.items_text = order.items_display
+        order.total = total
+        order.save()
+        return redirect('my_orders', building_slug=building.slug)
+
+    return TemplateResponse(request, 'orders/place_order.html', {
+        'building': building,
+        'menu_data': menu_data,
+        'locations': locations,
+        'residents': residents,
+    })
+
+
+# --- Order board (cook/manager — no Fulfill button here) ---
+
+def order_board(request, building_slug):
+    building = _check_cook_or_manager(request, building_slug)
+    active_statuses = [
+        Order.Status.PENDING,
+        Order.Status.PREPARING,
+        Order.Status.READY,
+    ]
+    orders = Order.objects.filter(
+        building=building, status__in=active_statuses,
+    ).select_related('delivery_location', 'created_by')
+    columns = []
+    for status_value, status_label in Order.Status.choices:
+        if status_value in active_statuses:
+            columns.append({
+                'status': status_value,
+                'label': status_label,
+                'orders': [o for o in orders if o.status == status_value],
+            })
+    return TemplateResponse(request, 'orders/order_board.html', {
+        'building': building,
+        'columns': columns,
+    })
+
+
+def order_update_status(request, building_slug, pk):
+    building = _check_cook_or_manager(request, building_slug)
+    order = get_object_or_404(Order, pk=pk, building=building)
+    if request.method == 'POST':
+        new_status = request.POST.get('status')
+        valid = [s[0] for s in Order.Status.choices]
+        if new_status in valid and new_status != order.status:
+            old_status = order.status
+            OrderStatusChange.objects.create(
+                order=order,
+                old_status=old_status,
+                new_status=new_status,
+                changed_by=request.user,
+            )
+            order.status = new_status
+            order.save()
+            if new_status == Order.Status.READY and order.created_by:
+                Notification.objects.create(
+                    user=order.created_by,
+                    order=order,
+                    message=f'Order #{order.pk} is ready! ({order.items_display})',
+                )
+    return redirect('order_board', building_slug=building.slug)
+
+
+# --- Delivery queue (employees deliver and mark fulfilled) ---
+
+def delivery_queue(request, building_slug):
+    building = _get_building_or_404(request, building_slug)
+    Notification.objects.filter(
+        user=request.user, order__building=building, is_read=False,
+    ).update(is_read=True)
+    ready_orders = Order.objects.filter(
+        building=building, status=Order.Status.READY,
+    ).select_related('delivery_location', 'created_by')
+    return TemplateResponse(request, 'orders/delivery_queue.html', {
+        'building': building,
+        'orders': ready_orders,
+    })
+
+
+def order_mark_delivered(request, building_slug, pk):
+    building = _get_building_or_404(request, building_slug)
+    order = get_object_or_404(Order, pk=pk, building=building, status=Order.Status.READY)
+    if request.method == 'POST':
+        OrderStatusChange.objects.create(
+            order=order,
+            old_status=order.status,
+            new_status=Order.Status.FULFILLED,
+            changed_by=request.user,
+        )
+        order.status = Order.Status.FULFILLED
+        order.save()
+    return redirect('delivery_queue', building_slug=building.slug)
+
+
+# --- Order lists ---
+
+def order_list(request, building_slug):
+    building = _check_cook_or_manager(request, building_slug)
+    orders = Order.objects.filter(building=building).select_related('delivery_location', 'created_by')
+    return TemplateResponse(request, 'orders/order_list.html', {
+        'building': building,
+        'orders': orders,
+    })
+
+
+def my_orders(request, building_slug):
+    building = _get_building_or_404(request, building_slug)
+    orders = Order.objects.filter(building=building, created_by=request.user).select_related('delivery_location')
+    return TemplateResponse(request, 'orders/my_orders.html', {
+        'building': building,
+        'orders': orders,
+    })
+
+
+# --- Audit log (manager/superuser) ---
+
+def order_audit_log(request, building_slug, pk):
+    building = _check_manager(request, building_slug)
+    order = get_object_or_404(
+        Order.objects.select_related('delivery_location', 'created_by', 'resident'),
+        pk=pk, building=building,
+    )
+    changes = order.status_changes.select_related('changed_by').all()
+    return TemplateResponse(request, 'orders/order_audit_log.html', {
+        'building': building,
+        'order': order,
+        'changes': changes,
+    })
+
+
+# --- Notifications ---
+
+def notifications(request, building_slug):
+    building = _get_building_or_404(request, building_slug)
+    user_notifications = Notification.objects.filter(user=request.user, order__building=building)
+    return TemplateResponse(request, 'orders/notifications.html', {
+        'building': building,
+        'notifications': user_notifications,
+    })
+
+
+def notification_mark_read(request, building_slug, pk):
+    _get_building_or_404(request, building_slug)
+    notification = get_object_or_404(Notification, pk=pk, user=request.user)
+    if request.method == 'POST':
+        notification.is_read = True
+        notification.save()
+    return redirect('notifications', building_slug=building_slug)
+
+
+def notifications_mark_all_read(request, building_slug):
+    building = _get_building_or_404(request, building_slug)
+    if request.method == 'POST':
+        Notification.objects.filter(user=request.user, order__building=building, is_read=False).update(is_read=True)
+    return redirect('notifications', building_slug=building_slug)
+
+
+def notification_count_json(request, building_slug):
+    """Fallback polling endpoint for notification count."""
+    _get_building_or_404(request, building_slug)
+    count = Notification.objects.filter(user=request.user, is_read=False).count()
+    return JsonResponse({'count': count})
+
+
+# --- Delivery locations (manager) ---
+
+def delivery_location_list(request, building_slug):
+    building = _check_manager(request, building_slug)
+    locations = DeliveryLocation.objects.filter(building=building)
+    return TemplateResponse(request, 'orders/delivery_locations.html', {
+        'building': building,
+        'locations': locations,
+    })
+
+
+def delivery_location_add(request, building_slug):
+    building = _check_manager(request, building_slug)
+    if request.method == 'POST':
+        form = DeliveryLocationForm(request.POST)
+        if form.is_valid():
+            loc = form.save(commit=False)
+            loc.building = building
+            loc.save()
+            return redirect('delivery_location_list', building_slug=building.slug)
+    else:
+        form = DeliveryLocationForm()
+    return TemplateResponse(request, 'orders/delivery_location_form.html', {
+        'building': building,
+        'form': form,
+        'action': 'Add',
+    })
+
+
+def delivery_location_delete(request, building_slug, pk):
+    building = _check_manager(request, building_slug)
+    location = get_object_or_404(DeliveryLocation, pk=pk, building=building)
+    if request.method == 'POST':
+        location.delete()
+        return redirect('delivery_location_list', building_slug=building.slug)
+    return TemplateResponse(request, 'orders/delivery_location_confirm_delete.html', {
+        'building': building,
+        'location': location,
+    })

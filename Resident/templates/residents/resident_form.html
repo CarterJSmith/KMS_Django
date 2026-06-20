@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{% block title %}{{ action }} Resident - {{ building.name }}{% endblock %}
+
+{% block content %}
+<h1>{{ action }} Resident</h1>
+<div class="card">
+    <form method="post">
+        {% csrf_token %}
+        {% for field in form %}
+        <div style="margin-bottom: 1rem;">
+            <label for="{{ field.id_for_label }}" style="display: block; margin-bottom: 0.25rem; font-weight: 500;">{{ field.label }}</label>
+            {{ field }}
+            {% if field.errors %}
+            <p style="color: #e74c3c; font-size: 0.875rem; margin-top: 0.25rem;">{{ field.errors.0 }}</p>
+            {% endif %}
+        </div>
+        {% endfor %}
+        <div style="display: flex; gap: 0.5rem;">
+            <button type="submit" class="btn">Save</button>
+            <a href="{% url 'resident_list' building_slug=building.slug %}" class="btn" style="background: #95a5a6;">Cancel</a>
+        </div>
+    </form>
+</div>
+{% endblock %}
