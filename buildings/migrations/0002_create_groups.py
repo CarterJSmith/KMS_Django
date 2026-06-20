@@ -4,6 +4,16 @@ from django.db import migrations
 
 
 def create_groups(apps, schema_editor):
+    # On a fresh database the post_migrate signal that normally creates
+    # ContentTypes and model Permissions has not run yet, so create them now
+    # for the app whose permissions we assign below. Without this, the
+    # ContentType lookup raises DoesNotExist on the very first migrate.
+    from django.apps import apps as global_apps
+    from django.contrib.auth.management import create_permissions
+
+    resident_config = global_apps.get_app_config('Resident')
+    create_permissions(resident_config, verbosity=0, interactive=False)
+
     Group = apps.get_model('auth', 'Group')
     Permission = apps.get_model('auth', 'Permission')
     ContentType = apps.get_model('contenttypes', 'ContentType')
