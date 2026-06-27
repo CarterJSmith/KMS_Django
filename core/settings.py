@@ -24,6 +24,7 @@ INSTALLED_APPS = [
     'Resident',
     'orders',
     'menus',
+    'axes',
 ]
 
 MIDDLEWARE = [
@@ -35,6 +36,8 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.LoginRequiredMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    # AxesMiddleware must be last so it can observe the result of authentication.
+    'axes.middleware.AxesMiddleware',
 ]
 
 ROOT_URLCONF = 'core.urls'
@@ -120,6 +123,30 @@ AUTH_USER_MODEL = 'buildings.User'
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = '/'
 LOGOUT_REDIRECT_URL = '/login/'
+
+# AxesStandaloneBackend must come first so lockouts are enforced before
+# credentials are checked; ModelBackend still performs the actual auth.
+AUTHENTICATION_BACKENDS = [
+    'axes.backends.AxesStandaloneBackend',
+    'django.contrib.auth.backends.ModelBackend',
+]
+
+# --- Login rate limiting / brute-force protection (django-axes) ---
+# Records failed login attempts in the database (RDS in production), so the
+# limit is shared across all gunicorn workers and survives restarts — no Redis
+# or cache backend required.
+AXES_FAILURE_LIMIT = 7              # lock after 7 failed attempts
+AXES_COOLOFF_TIME = 1              # auto-unlock after 1 hour (integer = hours)
+AXES_RESET_ON_SUCCESS = True       # a successful login clears the failure count
+# Lock on the (username, IP) pair: stops brute-forcing a given account from a
+# given host without letting an attacker lock real users out, and without
+# punishing everyone sharing a NAT/office IP.
+AXES_LOCKOUT_PARAMETERS = [['username', 'ip_address']]
+# Behind nginx, Django's REMOTE_ADDR is 127.0.0.1, so the real client IP must be
+# read from the X-Forwarded-For header. nginx is configured to OVERWRITE this
+# header with the real connecting IP (not append), so the value is trustworthy
+# and cannot be spoofed by the client. See DEPLOY.md Phase 7.2.
+AXES_IPWARE_META_PRECEDENCE_ORDER = ['HTTP_X_FORWARDED_FOR', 'REMOTE_ADDR']
 
 # --- Production security headers (only active when DEBUG=False) ---
 if not DEBUG:

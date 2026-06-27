@@ -3,6 +3,9 @@
 .env.*
 *.pem
 
+# --- Internal deployment runbook (kept out of git on purpose) ---
+DEPLOY.md
+
 # --- Django ---
 db.sqlite3
 db.sqlite3-journal
