@@ -147,6 +147,14 @@ AXES_LOCKOUT_PARAMETERS = [['username', 'ip_address']]
 # header with the real connecting IP (not append), so the value is trustworthy
 # and cannot be spoofed by the client. See DEPLOY.md Phase 7.2.
 AXES_IPWARE_META_PRECEDENCE_ORDER = ['HTTP_X_FORWARDED_FOR', 'REMOTE_ADDR']
+# Friendly branded lockout page instead of the default plain-text 429 response.
+# Keep the "one hour" wording in this template in sync with AXES_COOLOFF_TIME above.
+AXES_LOCKOUT_TEMPLATE = 'registration/lockout.html'
+
+# --- Manager-created staff accounts ---
+# Maximum number of cook/employee accounts managers may create (total, across
+# all buildings). Override per environment with the env var of the same name.
+MANAGER_CREATED_ACCOUNT_LIMIT = int(os.environ.get('MANAGER_CREATED_ACCOUNT_LIMIT', '20'))
 
 # --- Production security headers (only active when DEBUG=False) ---
 if not DEBUG:
