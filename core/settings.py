@@ -102,16 +102,36 @@ AWS_ACCESS_KEY_ID = os.environ.get('AWS_ACCESS_KEY_ID', '')
 AWS_SECRET_ACCESS_KEY = os.environ.get('AWS_SECRET_ACCESS_KEY', '')
 AWS_STORAGE_BUCKET_NAME = os.environ.get('AWS_STORAGE_BUCKET_NAME', '')
 AWS_S3_REGION_NAME = os.environ.get('AWS_S3_REGION_NAME', 'us-east-1')
-AWS_S3_CUSTOM_DOMAIN = f'{AWS_STORAGE_BUCKET_NAME}.s3.amazonaws.com'
-AWS_DEFAULT_ACL = 'public-read'
+# Region-aware virtual-hosted domain. `bucket.s3.amazonaws.com` only serves
+# us-east-1 buckets directly; including the region works for every region.
+AWS_S3_CUSTOM_DOMAIN = f'{AWS_STORAGE_BUCKET_NAME}.s3.{AWS_S3_REGION_NAME}.amazonaws.com'
+# ACLs are disabled on modern buckets (Object Ownership = Bucket owner enforced),
+# so uploads must NOT send an ACL. Public read is granted by the bucket policy.
+AWS_DEFAULT_ACL = None
+# Serve clean, non-expiring public URLs (assets are public via the bucket
+# policy). Without this, S3Storage signs every URL with an expiring querystring.
+AWS_QUERYSTRING_AUTH = False
 AWS_S3_OBJECT_PARAMETERS = {'CacheControl': 'max-age=86400'}
 
 if AWS_STORAGE_BUCKET_NAME:
     INSTALLED_APPS.append('storages')
+    # Django 5.1+ removed STATICFILES_STORAGE/DEFAULT_FILE_STORAGE; the STORAGES
+    # dict is the only supported way to point static + media at S3. Without this
+    # collectstatic silently writes to local disk and never reaches the bucket.
+    STORAGES = {
+        # 'location' prefixes keep static and media separate in the bucket and
+        # make storage.url() produce /static/... and /media/... paths.
+        'default': {
+            'BACKEND': 'storages.backends.s3boto3.S3Boto3Storage',
+            'OPTIONS': {'location': 'media'},
+        },
+        'staticfiles': {
+            'BACKEND': 'storages.backends.s3boto3.S3Boto3Storage',
+            'OPTIONS': {'location': 'static'},
+        },
+    }
     STATIC_URL = f'https://{AWS_S3_CUSTOM_DOMAIN}/static/'
-    STATICFILES_STORAGE = 'storages.backends.s3boto3.S3Boto3Storage'
     MEDIA_URL = f'https://{AWS_S3_CUSTOM_DOMAIN}/media/'
-    DEFAULT_FILE_STORAGE = 'storages.backends.s3boto3.S3Boto3Storage'
 else:
     STATIC_URL = 'static/'
     STATICFILES_DIRS = []
