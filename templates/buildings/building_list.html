@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 
-{% block title %}All Buildings - KMS{% endblock %}
+{% block title %}{{ heading|default:"All Buildings" }} - KMS{% endblock %}
 
 {% block content %}
-<h1>All Buildings</h1>
+<h1>{{ heading|default:"All Buildings" }}</h1>
 {% for building in buildings %}
 <div class="card">
     <h2><a href="{% url 'building_dashboard' building_slug=building.slug %}">{{ building.name }}</a></h2>

@@ -28,15 +28,14 @@ def _get_building_or_404(request, building_slug):
 
 def _check_cook_or_manager(request, building_slug):
     building = _get_building_or_404(request, building_slug)
-    user = request.user
-    if not (user.is_superuser or user.groups.filter(name__in=['cook', 'manager']).exists()):
+    if not request.user.has_cook_powers(building):
         raise PermissionDenied
     return building
 
 
 def _check_manager(request, building_slug):
     building = _get_building_or_404(request, building_slug)
-    if not (request.user.is_superuser or request.user.groups.filter(name='manager').exists()):
+    if not request.user.has_manager_powers(building):
         raise PermissionDenied
     return building
 

@@ -4,28 +4,29 @@ from django.contrib.auth.forms import SetPasswordForm, UserCreationForm
 
 User = get_user_model()
 
-# Roles a manager is allowed to create. Managers cannot create other managers
-# or superusers through this UI.
-ROLE_CHOICES = [
-    ('employee', 'Employee'),
-    ('cook', 'Cook'),
-]
+# Human-readable labels for the roles the account UI can create.
+ROLE_LABELS = {
+    'manager': 'Manager',
+    'cook': 'Cook',
+    'employee': 'Employee',
+}
 
 
 class StaffAccountCreateForm(UserCreationForm):
-    """Manager-facing form to create a cook or employee account."""
+    """Form to create a staff account. The selectable roles are constrained by
+    the requester (managers create cooks/employees; admins also create managers).
+    """
 
-    role = forms.ChoiceField(
-        choices=ROLE_CHOICES,
-        widget=forms.Select(attrs={'class': 'form-input'}),
-    )
+    role = forms.ChoiceField(widget=forms.Select(attrs={'class': 'form-input'}))
 
     class Meta(UserCreationForm.Meta):
         model = User
         fields = ('username', 'first_name', 'last_name', 'email')
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, allowed_roles=None, **kwargs):
         super().__init__(*args, **kwargs)
+        roles = allowed_roles or ['employee']
+        self.fields['role'].choices = [(r, ROLE_LABELS.get(r, r.capitalize())) for r in roles]
         # Django >= 5.1 adds a "usable_password" toggle; managers always set a
         # real password here, so hide it.
         self.fields.pop('usable_password', None)

@@ -12,7 +12,7 @@ def _check_menu_access(request, building_slug):
     building = get_object_or_404(Building, slug=building_slug)
     if not request.user.can_access_building(building):
         raise Http404
-    if not (request.user.is_superuser or request.user.groups.filter(name='manager').exists()):
+    if not request.user.has_manager_powers(building):
         raise PermissionDenied
     return building
 

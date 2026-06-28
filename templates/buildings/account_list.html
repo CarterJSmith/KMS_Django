@@ -5,7 +5,7 @@
 {% block content %}
 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
     <h1 style="margin-bottom: 0;">Manage Staff</h1>
-    {% if limit_reached %}
+    {% if create_disabled %}
     <span class="btn" style="background: #adb5bd; cursor: not-allowed;" title="Account limit reached">Create Account</span>
     {% else %}
     <a href="{% url 'account_create' building_slug=building.slug %}" class="btn">Create Account</a>
@@ -13,7 +13,7 @@
 </div>
 
 <div class="card" style="display: flex; justify-content: space-between; align-items: center;">
-    <span>Accounts used: <strong>{{ used }}</strong> of <strong>{{ limit }}</strong></span>
+    <span>Cook/employee accounts in {{ building.name }}: <strong>{{ used }}</strong> of <strong>{{ limit }}</strong></span>
     {% if limit_reached %}
     <span style="padding: 0.2rem 0.6rem; border-radius: 12px; font-size: 0.75rem; font-weight: 500; background: #ffe3e3; color: #c92a2a;">Limit reached</span>
     {% else %}
