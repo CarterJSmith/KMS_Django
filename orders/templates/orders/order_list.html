@@ -8,6 +8,27 @@
     <a href="{% url 'order_board' building_slug=building.slug %}" class="btn">Order Board</a>
 </div>
 
+<div class="card">
+    <form method="get" style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
+        <input type="text" name="q" value="{{ q }}" placeholder="Search customer, resident, or order #"
+               class="form-input" style="flex: 1; min-width: 220px;">
+        <select name="range" class="form-input" style="width: auto;">
+            <option value="today" {% if range == 'today' %}selected{% endif %}>Today</option>
+            <option value="7days" {% if range == '7days' %}selected{% endif %}>Last 7 days</option>
+            <option value="alltime" {% if range == 'alltime' %}selected{% endif %}>All time</option>
+        </select>
+        <button type="submit" class="btn">Search</button>
+        {% if q or range != 'today' %}
+        <a href="{% url 'order_list' building_slug=building.slug %}" class="btn" style="background: #95a5a6;">Clear</a>
+        {% endif %}
+    </form>
+    <p style="color: #888; font-size: 0.85rem; margin-top: 0.75rem;">
+        {{ total_count }} order{{ total_count|pluralize }}
+        {% if range == 'alltime' %}(all time){% elif range == '7days' %}in the last 7 days{% else %}today ({{ today }}){% endif %}
+        {% if q %} matching &ldquo;{{ q }}&rdquo;{% endif %}
+    </p>
+</div>
+
 <div class="card" style="overflow-x: auto;">
     <table style="width: 100%; border-collapse: collapse;">
         <thead>
@@ -45,16 +66,34 @@
                 </td>
                 <td style="padding: 0.75rem;">{% if order.created_by %}{{ order.created_by.username }}{% else %}—{% endif %}</td>
                 <td style="padding: 0.75rem; color: #888; font-size: 0.9rem;">{{ order.created_at|timesince }} ago</td>
-                <td style="padding: 0.75rem;"><a href="{% url 'order_audit_log' building_slug=building.slug pk=order.pk %}" class="btn btn-sm" style="background: #6c757d;">Audit</a></td>
+                <td style="padding: 0.75rem;">{% if is_manager %}<a href="{% url 'order_audit_log' building_slug=building.slug pk=order.pk %}" class="btn btn-sm" style="background: #6c757d;">Audit</a>{% endif %}</td>
             </tr>
             {% empty %}
             <tr>
-                <td colspan="8" style="padding: 1.5rem; text-align: center; color: #888;">No orders yet.</td>
+                <td colspan="9" style="padding: 1.5rem; text-align: center; color: #888;">
+                    {% if q %}No orders match your search in this date range.{% else %}No orders in this date range.{% endif %}
+                </td>
             </tr>
             {% endfor %}
         </tbody>
     </table>
 </div>
+
+{% if page_obj.paginator.num_pages > 1 %}
+<div style="display: flex; justify-content: center; align-items: center; gap: 1rem; margin-top: 1rem;">
+    {% if page_obj.has_previous %}
+    <a href="?range={{ range }}&q={{ q|urlencode }}&page={{ page_obj.previous_page_number }}" class="btn btn-sm">&larr; Prev</a>
+    {% else %}
+    <span class="btn btn-sm" style="background: #ccc; cursor: default;">&larr; Prev</span>
+    {% endif %}
+    <span style="color: #888; font-size: 0.9rem;">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}
+    <a href="?range={{ range }}&q={{ q|urlencode }}&page={{ page_obj.next_page_number }}" class="btn btn-sm">Next &rarr;</a>
+    {% else %}
+    <span class="btn btn-sm" style="background: #ccc; cursor: default;">Next &rarr;</span>
+    {% endif %}
+</div>
+{% endif %}
 
 <a href="{% url 'building_dashboard' building_slug=building.slug %}" class="btn" style="background: #95a5a6; margin-top: 1rem;">Back to Dashboard</a>
 {% endblock %}

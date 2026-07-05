@@ -3,15 +3,26 @@
 {% block title %}Manage Staff - {{ building.name }}{% endblock %}
 
 {% block content %}
-<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
     <h1 style="margin-bottom: 0;">Manage Staff</h1>
+    {% if show_active %}
     {% if create_disabled %}
     <span class="btn" style="background: #adb5bd; cursor: not-allowed;" title="Account limit reached">Create Account</span>
     {% else %}
     <a href="{% url 'account_create' building_slug=building.slug %}" class="btn">Create Account</a>
     {% endif %}
+    {% endif %}
 </div>
 
+<!-- Active / Deactivated toggle -->
+<div style="display: flex; gap: 0.5rem; margin-bottom: 1rem;">
+    <a href="{% url 'account_list' building_slug=building.slug %}?status=active" class="btn btn-sm"
+       style="{% if show_active %}background: #3498db;{% else %}background: #e9ecef; color: #495057;{% endif %}">Active ({{ active_count }})</a>
+    <a href="{% url 'account_list' building_slug=building.slug %}?status=deactivated" class="btn btn-sm"
+       style="{% if not show_active %}background: #3498db;{% else %}background: #e9ecef; color: #495057;{% endif %}">Deactivated ({{ deactivated_count }})</a>
+</div>
+
+{% if show_active %}
 <div class="card" style="display: flex; justify-content: space-between; align-items: center;">
     <span>Cook/employee accounts in {{ building.name }}: <strong>{{ used }}</strong> of <strong>{{ limit }}</strong></span>
     {% if limit_reached %}
@@ -20,15 +31,18 @@
     <span style="color: #888; font-size: 0.875rem;">{{ remaining }} remaining</span>
     {% endif %}
 </div>
+{% endif %}
 
 {% for row in accounts %}
-<div class="card" style="display: flex; justify-content: space-between; align-items: center;">
+<div class="card" style="display: flex; justify-content: space-between; align-items: center;{% if not show_active %} opacity: 0.75;{% endif %}">
     <div>
         <strong>{{ row.obj.username }}</strong>
         {% for role in row.roles %}
         <span style="padding: 0.2rem 0.6rem; border-radius: 12px; font-size: 0.75rem; font-weight: 500; background: #dbe4ff; color: #364fc7; margin-left: 0.5rem;">{{ role|capfirst }}</span>
         {% endfor %}
-        {% if row.is_locked %}
+        {% if not show_active %}
+        <span style="padding: 0.2rem 0.6rem; border-radius: 12px; font-size: 0.75rem; font-weight: 500; background: #e9ecef; color: #495057; margin-left: 0.25rem;">Deactivated</span>
+        {% elif row.is_locked %}
         <span style="padding: 0.2rem 0.6rem; border-radius: 12px; font-size: 0.75rem; font-weight: 500; background: #ffe3e3; color: #c92a2a; margin-left: 0.25rem;">Locked</span>
         {% endif %}
         <div style="color: #888; font-size: 0.875rem; margin-top: 0.25rem;">
@@ -36,6 +50,7 @@
         </div>
     </div>
     <div style="display: flex; gap: 0.25rem; align-items: center;">
+        {% if show_active %}
         <a href="{% url 'account_reset_password' building_slug=building.slug pk=row.obj.pk %}" class="btn btn-sm">Reset Password</a>
         {% if row.is_locked %}
         <form method="post" action="{% url 'account_unlock' building_slug=building.slug pk=row.obj.pk %}" style="display: inline; margin: 0;">
@@ -43,10 +58,24 @@
             <button type="submit" class="btn btn-sm" style="background: #2b8a3e;">Lift Lock</button>
         </form>
         {% endif %}
+        <form method="post" action="{% url 'account_deactivate' building_slug=building.slug pk=row.obj.pk %}"
+              style="display: inline; margin: 0;" onsubmit="return confirm('Deactivate {{ row.obj.username|escapejs }}? They will no longer be able to sign in. You can reactivate them later.');">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-sm btn-danger">Deactivate</button>
+        </form>
+        {% else %}
+        <form method="post" action="{% url 'account_reactivate' building_slug=building.slug pk=row.obj.pk %}" style="display: inline; margin: 0;">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-sm" style="background: #2b8a3e;">Reactivate</button>
+        </form>
+        {% endif %}
     </div>
 </div>
 {% empty %}
-<div class="card"><p>No staff accounts yet. Create one to get started.</p></div>
+<div class="card"><p>
+    {% if show_active %}No active staff accounts. Create one to get started.
+    {% else %}No deactivated accounts.{% endif %}
+</p></div>
 {% endfor %}
 
 <a href="{% url 'building_dashboard' building_slug=building.slug %}" class="btn" style="background: #95a5a6; margin-top: 1rem;">Back to Dashboard</a>

@@ -6,6 +6,7 @@ from django.contrib.auth.models import Group
 from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 
 from .forms import StaffAccountCreateForm, StaffPasswordResetForm
 from .models import COOK_GROUP, EMPLOYEE_GROUP, Building, User
@@ -73,11 +74,13 @@ def _get_managed_account(request, building, pk):
 
 
 def _capped_account_count(building):
-    """Cook/employee accounts in this building that count against its cap.
+    """Active cook/employee accounts in this building that count against its cap.
 
-    Each building has its own limit, so the count is scoped to the building.
+    Each building has its own limit. Deactivated accounts do not consume a slot.
     """
-    return User.objects.filter(building=building, groups__name__in=CAPPED_ROLES).distinct().count()
+    return User.objects.filter(
+        building=building, groups__name__in=CAPPED_ROLES, is_active=True
+    ).distinct().count()
 
 
 def _locked_usernames():
@@ -92,12 +95,16 @@ def _locked_usernames():
 def account_list(request, building_slug):
     building = _check_account_admin(request, building_slug)
     manageable_roles = request.user.creatable_account_roles()
-    accounts = (
-        User.objects
-        .filter(building=building, groups__name__in=manageable_roles)
-        .distinct()
-        .order_by('username')
-    )
+
+    # Active is the default view; deactivated accounts live behind the toggle.
+    status = request.GET.get('status', 'active')
+    if status not in ('active', 'deactivated'):
+        status = 'active'
+    show_active = status == 'active'
+
+    managed = User.objects.filter(building=building, groups__name__in=manageable_roles).distinct()
+    accounts = managed.filter(is_active=show_active).order_by('username')
+
     locked = _locked_usernames()
     rows = [{
         'obj': account,
@@ -114,6 +121,10 @@ def account_list(request, building_slug):
     return render(request, 'buildings/account_list.html', {
         'building': building,
         'accounts': rows,
+        'status': status,
+        'show_active': show_active,
+        'active_count': managed.filter(is_active=True).count(),
+        'deactivated_count': managed.filter(is_active=False).count(),
         'limit': limit,
         'used': used,
         'remaining': max(limit - used, 0),
@@ -179,3 +190,41 @@ def account_unlock(request, building_slug, pk):
         messages.success(request, f'Lock lifted for "{account.username}". They can sign in again.')
 
     return redirect('account_list', building_slug=building.slug)
+
+
+def account_deactivate(request, building_slug, pk):
+    """Soft-delete: block sign-in but keep the record (and all order/audit history).
+
+    Permanent deletion is intentionally not offered here — it stays a superuser
+    action in the Django admin, for genuine data-erasure requests.
+    """
+    building = _check_account_admin(request, building_slug)
+    account = _get_managed_account(request, building, pk)
+
+    if request.method == 'POST':
+        if account.pk == request.user.pk:
+            messages.error(request, 'You cannot deactivate your own account.')
+        else:
+            account.is_active = False
+            account.save(update_fields=['is_active'])
+            messages.success(request, f'Account "{account.username}" deactivated. They can no longer sign in.')
+
+    return redirect('account_list', building_slug=building.slug)
+
+
+def account_reactivate(request, building_slug, pk):
+    building = _check_account_admin(request, building_slug)
+    account = _get_managed_account(request, building, pk)
+
+    if request.method == 'POST':
+        limit = settings.MANAGER_CREATED_ACCOUNT_LIMIT
+        is_capped_role = account.groups.filter(name__in=CAPPED_ROLES).exists()
+        # Reactivating re-consumes a slot, so respect the per-building cap.
+        if is_capped_role and _capped_account_count(building) >= limit:
+            messages.error(request, f'Cannot reactivate: {building.name} is at the {limit}-account limit. Deactivate another account first.')
+        else:
+            account.is_active = True
+            account.save(update_fields=['is_active'])
+            messages.success(request, f'Account "{account.username}" reactivated.')
+
+    return redirect(f"{reverse('account_list', args=[building.slug])}?status=deactivated")

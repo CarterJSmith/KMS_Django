@@ -6,6 +6,9 @@
 # --- Internal deployment runbook (kept out of git on purpose) ---
 DEPLOY.md
 
+# --- Local docs / diagrams (not shipped) ---
+docs/
+
 # --- Django ---
 db.sqlite3
 db.sqlite3-journal

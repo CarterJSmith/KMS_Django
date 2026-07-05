@@ -66,6 +66,11 @@ class Order(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+        indexes = [
+            # Matches the All Orders filter (building) + default ordering.
+            models.Index(fields=['building', '-created_at']),
+            models.Index(fields=['status']),
+        ]
 
     def __str__(self):
         return f"Order #{self.pk} - {self.customer_name}"

@@ -1,9 +1,13 @@
+from datetime import timedelta
 from decimal import Decimal
 
 from django.core.exceptions import PermissionDenied
+from django.core.paginator import Paginator
+from django.db.models import Q
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.template.response import TemplateResponse
+from django.utils import timezone
 
 from buildings.models import Building
 from menus.models import Menu, MenuItem
@@ -228,10 +232,58 @@ def order_mark_delivered(request, building_slug, pk):
 
 def order_list(request, building_slug):
     building = _check_cook_or_manager(request, building_slug)
-    orders = Order.objects.filter(building=building).select_related('delivery_location', 'created_by')
+
+    # Date window: today (default), last 7 days, or all time.
+    # localdate() keeps "today" in the building's timezone, not UTC.
+    date_range = request.GET.get('range', 'today')
+    if date_range not in ('today', '7days', 'alltime'):
+        date_range = 'today'
+    today = timezone.localdate()
+
+    orders = (
+        Order.objects
+        .filter(building=building)
+        .select_related('delivery_location', 'created_by', 'resident')
+        .prefetch_related('line_items')  # avoids an N+1 from items_display
+    )
+    if date_range == 'today':
+        # Calendar "today" in the building's timezone.
+        orders = orders.filter(created_at__date=today)
+    elif date_range == '7days':
+        # Rolling 168-hour window, so it matches the displayed age ("6 days
+        # 21 hours ago" is < 7 days and must show). A calendar-date window
+        # would drop orders that are under 7 days old but land on the 8th date.
+        orders = orders.filter(created_at__gte=timezone.now() - timedelta(days=7))
+    # 'alltime' applies no date filter.
+
+    # One search box: customer/resident name or order number. Matching is
+    # partial and case-insensitive (icontains). A multi-word query matches each
+    # word separately, so "carter smith" finds a resident whose first and last
+    # names live in different columns.
+    q = request.GET.get('q', '').strip()
+    if q:
+        for term in q.split():
+            term_q = (
+                Q(customer_name__icontains=term)
+                | Q(resident__firstname__icontains=term)
+                | Q(resident__lastname__icontains=term)
+            )
+            if term.isdigit() and len(term) <= 9:
+                term_q |= Q(pk=int(term))
+            orders = orders.filter(term_q)
+
+    paginator = Paginator(orders, 25)
+    page_obj = paginator.get_page(request.GET.get('page'))
+
     return TemplateResponse(request, 'orders/order_list.html', {
         'building': building,
-        'orders': orders,
+        'orders': page_obj,
+        'page_obj': page_obj,
+        'range': date_range,
+        'q': q,
+        'today': today,
+        'total_count': paginator.count,
+        'is_manager': request.user.has_manager_powers(building),  # gates the Audit link
     })
 
 
