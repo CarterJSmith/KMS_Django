@@ -34,10 +34,12 @@ def resident_detail(request, building_slug, pk):
     building = _get_building_or_404(request, building_slug)
     resident = get_object_or_404(Resident, pk=pk, building=building)
     orders = resident.orders.select_related('delivery_location').all()
+    can_edit = request.user.has_perm('Resident.change_resident')
     return render(request, 'residents/resident_detail.html', {
         'building': building,
         'resident': resident,
         'orders': orders,
+        'can_edit': can_edit,
     })
 
 

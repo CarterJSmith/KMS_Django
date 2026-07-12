@@ -5,10 +5,12 @@
 {% block content %}
 <h1>{{ heading|default:"All Buildings" }}</h1>
 {% for building in buildings %}
-<div class="card">
-    <h2><a href="{% url 'building_dashboard' building_slug=building.slug %}">{{ building.name }}</a></h2>
-    <p>{{ building.address }}</p>
-</div>
+<a href="{% url 'building_dashboard' building_slug=building.slug %}" style="text-decoration: none; color: inherit; display: block;">
+    <div class="card">
+        <h2>{{ building.name }}</h2>
+        <p>{{ building.address }}</p>
+    </div>
+</a>
 {% empty %}
 <div class="card">
     <p>No buildings configured yet. Add buildings in the <a href="{% url 'admin:index' %}">admin panel</a>.</p>

@@ -66,7 +66,10 @@
                 </td>
                 <td style="padding: 0.75rem;">{% if order.created_by %}{{ order.created_by.username }}{% else %}—{% endif %}</td>
                 <td style="padding: 0.75rem; color: #888; font-size: 0.9rem;">{{ order.created_at|timesince }} ago</td>
-                <td style="padding: 0.75rem;">{% if is_manager %}<a href="{% url 'order_audit_log' building_slug=building.slug pk=order.pk %}" class="btn btn-sm" style="background: #6c757d;">Audit</a>{% endif %}</td>
+                <td style="padding: 0.75rem; white-space: nowrap;">
+                    {% if order.status == 'pending' %}<a href="{% url 'order_edit' building_slug=building.slug pk=order.pk %}" class="btn btn-sm">Edit</a>{% endif %}
+                    {% if is_manager %}<a href="{% url 'order_audit_log' building_slug=building.slug pk=order.pk %}" class="btn btn-sm" style="background: #6c757d;">Audit</a>{% endif %}
+                </td>
             </tr>
             {% empty %}
             <tr>

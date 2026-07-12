@@ -18,6 +18,7 @@
                 <th style="padding: 0.75rem;">Total</th>
                 <th style="padding: 0.75rem;">Status</th>
                 <th style="padding: 0.75rem;">Created</th>
+                <th style="padding: 0.75rem;"></th>
             </tr>
         </thead>
         <tbody>
@@ -40,10 +41,11 @@
                     </span>
                 </td>
                 <td style="padding: 0.75rem; color: #888; font-size: 0.9rem;">{{ order.created_at|timesince }} ago</td>
+                <td style="padding: 0.75rem;">{% if order.status == 'pending' %}<a href="{% url 'order_edit' building_slug=building.slug pk=order.pk %}" class="btn btn-sm">Edit</a>{% endif %}</td>
             </tr>
             {% empty %}
             <tr>
-                <td colspan="6" style="padding: 1.5rem; text-align: center; color: #888;">You have no orders yet.</td>
+                <td colspan="7" style="padding: 1.5rem; text-align: center; color: #888;">You have no orders yet.</td>
             </tr>
             {% endfor %}
         </tbody>

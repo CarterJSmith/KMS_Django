@@ -32,7 +32,21 @@
                     {{ order.delivery_location.name }}
                 </div>
                 {% endif %}
-                <div style="color: #666; font-size: 0.9rem; margin-bottom: 0.25rem;">{{ order.items_display }}</div>
+                <div style="color: #666; font-size: 0.9rem; margin-bottom: 0.25rem;">
+                    {% for li in order.line_items.all %}
+                    <div style="padding: 0.1rem 0;">
+                        {{ li.quantity }}x {{ li.menu_item_name }}
+                        {% if li.notes %}<span style="color: #c92a2a;"> — {{ li.notes }}</span>{% endif %}
+                    </div>
+                    {% empty %}
+                    {{ order.items_text }}
+                    {% endfor %}
+                </div>
+                {% if order.notes %}
+                <div style="background: #fff9db; color: #856404; font-size: 0.85rem; padding: 0.35rem 0.5rem; border-radius: 4px; margin-bottom: 0.5rem;">
+                    <strong>Note:</strong> {{ order.notes }}
+                </div>
+                {% endif %}
                 {% if order.created_by %}
                 <div style="font-size: 0.75rem; color: #aaa; margin-bottom: 0.5rem;">Placed by {{ order.created_by.username }}</div>
                 {% endif %}

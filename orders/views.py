@@ -49,9 +49,20 @@ def _check_manager(request, building_slug):
 MEAL_ORDER = ['breakfast', 'lunch', 'dinner']
 
 
-def _group_menu_items(menu):
-    """Group items by meal type in breakfast, lunch, dinner order."""
+def _group_menu_items(menu, selected=None):
+    """Group items by meal type in breakfast, lunch, dinner order.
+
+    `selected` maps a MenuItem pk to {'qty', 'notes'} so the form can be
+    pre-filled when editing an order; items absent from it default to
+    unselected with quantity 1 and no note.
+    """
+    selected = selected or {}
     items = list(menu.items.all())
+    for item in items:
+        sel = selected.get(item.pk)
+        item.is_selected = sel is not None
+        item.sel_qty = sel['qty'] if sel else 1
+        item.sel_note = sel['notes'] if sel else ''
     if menu.is_static:
         return [{'label': None, 'items': items}]
     groups = []
@@ -63,86 +74,169 @@ def _group_menu_items(menu):
     return groups
 
 
-def place_order(request, building_slug):
-    building = _get_building_or_404(request, building_slug)
+def _build_menu_data(building, selected=None):
     menus = Menu.objects.filter(building=building).prefetch_related('items')
     active_menus = [m for m in menus if m.status == 'active']
+    return [{'menu': m, 'groups': _group_menu_items(m, selected)} for m in active_menus]
+
+
+def _selected_from_order(order):
+    """The order's current line items keyed by menu item pk, for the edit form."""
+    return {
+        li.menu_item_id: {'qty': li.quantity, 'notes': li.notes}
+        for li in order.line_items.all()
+        if li.menu_item_id
+    }
+
+
+def _selected_from_post(request):
+    """Rebuild the selection from POST so a validation error keeps the form state."""
+    selected = {}
+    for item_id in request.POST.getlist('items'):
+        try:
+            pk = int(item_id)
+            qty = max(1, int(request.POST.get(f'qty_{item_id}', '1')))
+        except (ValueError, TypeError):
+            continue
+        selected[pk] = {'qty': qty, 'notes': request.POST.get(f'note_{item_id}', '').strip()}
+    return selected
+
+
+def _populate_order_from_post(request, building, order):
+    """Apply POSTed customer/items/notes to `order`. Returns (order, error).
+
+    Shared by place_order (a fresh order) and order_edit (an existing pending
+    order). On the "no items" error nothing is written, so callers can safely
+    re-render with the untouched order.
+    """
+    resident_id = request.POST.get('resident')
+    customer_name = request.POST.get('customer_name', '').strip()
+    location_id = request.POST.get('delivery_location')
+    order_notes = request.POST.get('notes', '').strip()
+
+    resident = None
+    if resident_id:
+        resident = Resident.objects.filter(pk=resident_id, building=building).first()
+        if resident:
+            customer_name = f"{resident.firstname} {resident.lastname}"
+    if not customer_name:
+        customer_name = request.user.get_full_name() or request.user.username
+
+    location = None
+    if location_id:
+        location = DeliveryLocation.objects.filter(pk=location_id, building=building).first()
+
+    quantities = {}
+    item_notes = {}
+    for item_id in request.POST.getlist('items'):
+        try:
+            quantities[int(item_id)] = max(1, int(request.POST.get(f'qty_{item_id}', '1')))
+        except (ValueError, TypeError):
+            quantities[int(item_id)] = 1
+        note = request.POST.get(f'note_{item_id}', '').strip()
+        if note:
+            item_notes[int(item_id)] = note
+
+    if not quantities:
+        return None, 'Please select at least one item.'
+
+    order.resident = resident
+    order.customer_name = customer_name
+    order.delivery_location = location
+    order.notes = order_notes
+    order.save()
+
+    # Rebuild the line items from scratch (simplest correct edit strategy).
+    order.line_items.all().delete()
+    total = Decimal('0')
+    created = []
+    for mi in MenuItem.objects.filter(pk__in=quantities.keys()):
+        qty = quantities[mi.pk]
+        created.append(OrderItem.objects.create(
+            order=order,
+            menu_item=mi,
+            menu_item_name=mi.name,
+            price=mi.price,
+            quantity=qty,
+            notes=item_notes.get(mi.pk, ''),
+        ))
+        total += mi.price * qty
+    # Build the snapshot from what we just wrote — the prefetch cache on `order`
+    # is stale after the delete/recreate, so don't use items_display here.
+    order.items_text = ', '.join(f'{li.quantity}x {li.menu_item_name}' for li in created)
+    order.total = total
+    order.save()
+    return order, None
+
+
+def place_order(request, building_slug):
+    building = _get_building_or_404(request, building_slug)
     locations = DeliveryLocation.objects.filter(building=building)
     residents = Resident.objects.filter(building=building).order_by('lastname', 'firstname')
 
-    menu_data = []
-    for menu in active_menus:
-        menu_data.append({
-            'menu': menu,
-            'groups': _group_menu_items(menu),
-        })
-
     if request.method == 'POST':
-        resident_id = request.POST.get('resident')
-        customer_name = request.POST.get('customer_name', '').strip()
-        location_id = request.POST.get('delivery_location')
-
-        resident = None
-        if resident_id:
-            resident = Resident.objects.filter(pk=resident_id, building=building).first()
-            if resident:
-                customer_name = f"{resident.firstname} {resident.lastname}"
-
-        if not customer_name:
-            customer_name = request.user.get_full_name() or request.user.username
-
-        location = None
-        if location_id:
-            location = DeliveryLocation.objects.filter(pk=location_id, building=building).first()
-
-        item_ids = request.POST.getlist('items')
-        quantities = {}
-        for item_id in item_ids:
-            qty = request.POST.get(f'qty_{item_id}', '1')
-            try:
-                quantities[int(item_id)] = max(1, int(qty))
-            except (ValueError, TypeError):
-                quantities[int(item_id)] = 1
-
-        if not quantities:
+        order = Order(building=building, created_by=request.user, status=Order.Status.PENDING)
+        _, error = _populate_order_from_post(request, building, order)
+        if error:
             return TemplateResponse(request, 'orders/place_order.html', {
                 'building': building,
-                'menu_data': menu_data,
+                'menu_data': _build_menu_data(building, _selected_from_post(request)),
                 'locations': locations,
                 'residents': residents,
-                'error': 'Please select at least one item.',
+                'error': error,
+                'order_notes': request.POST.get('notes', '').strip(),
             })
-
-        selected_items = MenuItem.objects.filter(pk__in=quantities.keys())
-        total = Decimal('0')
-        order = Order.objects.create(
-            building=building,
-            resident=resident,
-            customer_name=customer_name,
-            delivery_location=location,
-            created_by=request.user,
-            status=Order.Status.PENDING,
-        )
-        for mi in selected_items:
-            qty = quantities[mi.pk]
-            OrderItem.objects.create(
-                order=order,
-                menu_item=mi,
-                menu_item_name=mi.name,
-                price=mi.price,
-                quantity=qty,
-            )
-            total += mi.price * qty
-        order.items_text = order.items_display
-        order.total = total
-        order.save()
         return redirect('my_orders', building_slug=building.slug)
 
     return TemplateResponse(request, 'orders/place_order.html', {
         'building': building,
-        'menu_data': menu_data,
+        'menu_data': _build_menu_data(building),
         'locations': locations,
         'residents': residents,
+    })
+
+
+def order_edit(request, building_slug, pk):
+    building = _get_building_or_404(request, building_slug)
+    order = get_object_or_404(
+        Order.objects.select_related('resident', 'delivery_location').prefetch_related('line_items'),
+        pk=pk, building=building,
+    )
+    # The person who placed the order, or anyone with cook/manager powers, may edit.
+    if not (request.user == order.created_by or request.user.has_cook_powers(building)):
+        raise PermissionDenied
+    # Editing is only allowed until the kitchen accepts the order.
+    if order.status != Order.Status.PENDING:
+        raise PermissionDenied
+
+    locations = DeliveryLocation.objects.filter(building=building)
+    residents = Resident.objects.filter(building=building).order_by('lastname', 'firstname')
+    return_url = 'order_list' if request.user.has_cook_powers(building) else 'my_orders'
+    edit_context = {
+        'building': building,
+        'locations': locations,
+        'residents': residents,
+        'order': order,
+        'page_title': f'Edit Order #{order.pk}',
+        'submit_label': 'Save Changes',
+        'cancel_url': return_url,
+    }
+
+    if request.method == 'POST':
+        _, error = _populate_order_from_post(request, building, order)
+        if error:
+            return TemplateResponse(request, 'orders/place_order.html', {
+                **edit_context,
+                'menu_data': _build_menu_data(building, _selected_from_post(request)),
+                'error': error,
+                'order_notes': request.POST.get('notes', '').strip(),
+            })
+        return redirect(return_url, building_slug=building.slug)
+
+    return TemplateResponse(request, 'orders/place_order.html', {
+        **edit_context,
+        'menu_data': _build_menu_data(building, _selected_from_order(order)),
+        'order_notes': order.notes,
     })
 
 
@@ -157,7 +251,7 @@ def order_board(request, building_slug):
     ]
     orders = Order.objects.filter(
         building=building, status__in=active_statuses,
-    ).select_related('delivery_location', 'created_by')
+    ).select_related('delivery_location', 'created_by').prefetch_related('line_items')
     columns = []
     for status_value, status_label in Order.Status.choices:
         if status_value in active_statuses:
@@ -301,7 +395,8 @@ def my_orders(request, building_slug):
 def order_audit_log(request, building_slug, pk):
     building = _check_manager(request, building_slug)
     order = get_object_or_404(
-        Order.objects.select_related('delivery_location', 'created_by', 'resident'),
+        Order.objects.select_related('delivery_location', 'created_by', 'resident')
+        .prefetch_related('line_items'),
         pk=pk, building=building,
     )
     changes = order.status_changes.select_related('changed_by').all()

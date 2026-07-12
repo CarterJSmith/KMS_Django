@@ -3,9 +3,14 @@
 {% block title %}{{ resident.firstname }} {{ resident.lastname }} - {{ building.name }}{% endblock %}
 
 {% block content %}
-<h1>{{ resident.firstname }} {{ resident.lastname }}</h1>
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;">
+    <h1 style="margin: 0;">{{ resident.firstname }} {{ resident.lastname }}</h1>
+    {% if can_edit %}
+    <a href="{% url 'resident_edit' building_slug=building.slug pk=resident.pk %}" class="btn">Edit Resident</a>
+    {% endif %}
+</div>
 
-<div class="card">
+<div class="card" style="margin-top: 1rem;">
     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 2rem;">
         <div><strong>Room:</strong> {{ resident.roomNum }}</div>
         <div><strong>Building:</strong> {{ building.name }}</div>

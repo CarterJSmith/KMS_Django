@@ -11,19 +11,21 @@
 
 <div class="card">
     {% for resident in residents %}
-    <div style="padding: 0.75rem 0; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; align-items: center;">
+    <a href="{% url 'resident_detail' building_slug=building.slug pk=resident.pk %}"  style="color: #333; text-decoration: none;">
+    <div role="link" tabindex="0" onclick="window.location.href='{% url 'resident_detail' building_slug=building.slug pk=resident.pk %}'" onkeypress="if (event.key === 'Enter') window.location.href='{% url 'resident_detail' building_slug=building.slug pk=resident.pk %}'"  title="View order history" style="padding: 0.75rem 0; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; align-items: center; cursor: pointer;">
         <div>
-            <a href="{% url 'resident_detail' building_slug=building.slug pk=resident.pk %}" style="color: #333; text-decoration: none;"><strong>{{ resident.firstname }} {{ resident.lastname }}</strong></a> — Room {{ resident.roomNum }}
+            <strong>{{ resident.firstname }} {{ resident.lastname }}</strong> — Room {{ resident.roomNum }}
         </div>
         <div>
             {% if can_edit %}
-            <a href="{% url 'resident_edit' building_slug=building.slug pk=resident.pk %}" class="btn btn-sm">Edit</a>
+            <a href="{% url 'resident_edit' building_slug=building.slug pk=resident.pk %}" class="btn btn-sm" onclick="event.stopPropagation();">Edit</a>
             {% endif %}
             {% if can_delete %}
-            <a href="{% url 'resident_delete' building_slug=building.slug pk=resident.pk %}" class="btn btn-sm btn-danger">Remove</a>
+            <a href="{% url 'resident_delete' building_slug=building.slug pk=resident.pk %}" class="btn btn-sm btn-danger" onclick="event.stopPropagation();">Remove</a>
             {% endif %}
         </div>
     </div>
+    </a>
     {% empty %}
     <p>No residents found for this building.</p>
     {% endfor %}

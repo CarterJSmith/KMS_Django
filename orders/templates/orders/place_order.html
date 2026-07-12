@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 
-{% block title %}Place Order - {{ building.name }}{% endblock %}
+{% block title %}{{ page_title|default:"Place Order" }} - {{ building.name }}{% endblock %}
 
 {% block content %}
-<h1>Place Order</h1>
+<h1>{{ page_title|default:"Place Order" }}</h1>
 
 {% if error %}
 <p style="color: #e74c3c; margin-bottom: 1rem;">{{ error }}</p>
@@ -16,13 +16,13 @@
         <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
             <div style="flex: 1; min-width: 200px; position: relative;">
                 <label style="display: block; margin-bottom: 0.25rem; font-weight: 500;">Order For</label>
-                <input type="text" id="resident-search" class="form-input" placeholder="Search residents..." autocomplete="off">
-                <input type="hidden" name="resident" id="resident-id" value="">
+                <input type="text" id="resident-search" class="form-input" placeholder="Search residents..." autocomplete="off" value="{% if order and order.resident %}{{ order.resident.firstname }} {{ order.resident.lastname }}{% endif %}">
+                <input type="hidden" name="resident" id="resident-id" value="{% if order and order.resident %}{{ order.resident.pk }}{% endif %}">
                 <div id="resident-results" style="display:none; position:absolute; z-index:10; background:white; border:1px solid #ddd; border-top:none; border-radius:0 0 4px 4px; max-height:200px; overflow-y:auto; width:100%; box-shadow:0 4px 6px rgba(0,0,0,0.1);"></div>
             </div>
             <div style="flex: 1; min-width: 200px;" id="custom-name-field">
                 <label style="display: block; margin-bottom: 0.25rem; font-weight: 500;">Customer Name</label>
-                <input type="text" name="customer_name" class="form-input" placeholder="{{ user.get_full_name|default:user.username }}">
+                <input type="text" name="customer_name" class="form-input" placeholder="{{ user.get_full_name|default:user.username }}" value="{% if order and not order.resident %}{{ order.customer_name }}{% endif %}">
                 <p style="color:#888; font-size:0.8rem; margin-top:0.25rem;">Leave blank if resident selected above</p>
             </div>
             <div style="flex: 1; min-width: 200px;">
@@ -30,10 +30,15 @@
                 <select name="delivery_location" class="form-input">
                     <option value="">-- Select --</option>
                     {% for loc in locations %}
-                    <option value="{{ loc.pk }}">{{ loc.name }}</option>
+                    <option value="{{ loc.pk }}" {% if order and order.delivery_location_id == loc.pk %}selected{% endif %}>{{ loc.name }}</option>
                     {% endfor %}
                 </select>
             </div>
+        </div>
+        <div id="resident-prefs" style="display:none; margin-top:1rem; padding-top:1rem; border-top:1px solid #eee;"></div>
+        <div style="margin-top: 1rem;">
+            <label style="display: block; margin-bottom: 0.25rem; font-weight: 500;">Order Notes</label>
+            <textarea name="notes" class="form-input" rows="2" placeholder="Instructions for the whole order (e.g. allergy: nuts, knock before entering)">{{ order_notes }}</textarea>
         </div>
     </div>
 
@@ -51,15 +56,18 @@
         <h3 style="font-size: 0.95rem; color: #555; margin: 1rem 0 0.5rem; border-bottom: 1px solid #eee; padding-bottom: 0.25rem;">{{ group.label }}</h3>
         {% endif %}
         {% for item in group.items %}
-        <label style="display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0; border-bottom: 1px solid #f5f5f5; cursor: pointer;">
-            <input type="checkbox" name="items" value="{{ item.pk }}">
-            <span style="flex: 1;">
-                <strong>{{ item.name }}</strong>
-                {% if item.description %}<span style="color: #888;"> — {{ item.description }}</span>{% endif %}
-            </span>
-            <span style="color: #888; min-width: 50px; text-align: right;">${{ item.price }}</span>
-            <input type="number" name="qty_{{ item.pk }}" value="1" min="1" max="20" style="width: 60px; padding: 0.25rem; border: 1px solid #ddd; border-radius: 4px; text-align: center;">
-        </label>
+        <div style="border-bottom: 1px solid #f5f5f5;">
+            <label style="display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0; cursor: pointer;">
+                <input type="checkbox" name="items" value="{{ item.pk }}" class="item-checkbox" data-item="{{ item.pk }}" {% if item.is_selected %}checked{% endif %}>
+                <span style="flex: 1;">
+                    <strong>{{ item.name }}</strong>
+                    {% if item.description %}<span style="color: #888;"> — {{ item.description }}</span>{% endif %}
+                </span>
+                <span style="color: #888; min-width: 50px; text-align: right;">${{ item.price }}</span>
+                <input type="number" name="qty_{{ item.pk }}" value="{{ item.sel_qty }}" min="1" max="20" style="width: 60px; padding: 0.25rem; border: 1px solid #ddd; border-radius: 4px; text-align: center;">
+            </label>
+            <input type="text" name="note_{{ item.pk }}" id="note-{{ item.pk }}" class="item-note" value="{{ item.sel_note }}" placeholder="Add a note (e.g. no cheese)" style="display: {% if item.is_selected %}block{% else %}none{% endif %}; width: 100%; box-sizing: border-box; margin: 0 0 0.5rem; padding: 0.35rem 0.5rem; border: 1px solid #ddd; border-radius: 4px; font-size: 0.85rem;">
+        </div>
         {% endfor %}
         {% endfor %}
     </div>
@@ -71,8 +79,10 @@
 
     {% if menu_data %}
     <div style="margin-top: 1.5rem; display: flex; gap: 0.5rem;">
-        <button type="submit" class="btn" style="background: #2b8a3e;">Place Order</button>
-        <a href="{% url 'building_dashboard' building_slug=building.slug %}" class="btn" style="background: #95a5a6;">Cancel</a>
+        <button type="submit" class="btn" style="background: #2b8a3e;">{{ submit_label|default:"Place Order" }}</button>
+        {% with cu=cancel_url|default:"building_dashboard" %}
+        <a href="{% url cu building_slug=building.slug %}" class="btn" style="background: #95a5a6;">Cancel</a>
+        {% endwith %}
     </div>
     {% endif %}
 </form>
@@ -81,18 +91,40 @@
 (function() {
     var residents = [
         {% for r in residents %}
-        {id: "{{ r.pk }}", name: "{{ r.firstname }} {{ r.lastname }}", room: "{{ r.roomNum }}"},
+        {id: "{{ r.pk }}", name: "{{ r.firstname }} {{ r.lastname }}", room: "{{ r.roomNum }}", prefs: [{% for p in r.preferences %}"{{ p|escapejs }}"{% if not forloop.last %}, {% endif %}{% endfor %}]},
         {% endfor %}
     ];
     var input = document.getElementById('resident-search');
     var hidden = document.getElementById('resident-id');
     var results = document.getElementById('resident-results');
     var nameField = document.getElementById('custom-name-field');
+    var prefsBox = document.getElementById('resident-prefs');
+
+    function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, function(c) {
+            return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
+        });
+    }
+
+    function showPrefs(id) {
+        var match = residents.filter(function(r) { return r.id === id; })[0];
+        if (!match) { prefsBox.style.display = 'none'; return; }
+        if (match.prefs && match.prefs.length) {
+            prefsBox.innerHTML = '<div style="font-weight:500; margin-bottom:0.5rem;">Preferences</div>'
+                + match.prefs.map(function(p) {
+                    return '<span style="display:inline-block; background:#e7f5ff; color:#1971c2; padding:0.2rem 0.6rem; border-radius:12px; font-size:0.85rem; margin:0 0.35rem 0.35rem 0;">' + escapeHtml(p) + '</span>';
+                }).join('');
+        } else {
+            prefsBox.innerHTML = '<span style="color:#888; font-size:0.9rem;">No preferences on file.</span>';
+        }
+        prefsBox.style.display = 'block';
+    }
 
     input.addEventListener('input', function() {
         var q = this.value.toLowerCase();
         hidden.value = '';
         nameField.style.display = 'block';
+        prefsBox.style.display = 'none';
         if (!q) { results.style.display = 'none'; return; }
         var matches = residents.filter(function(r) {
             return r.name.toLowerCase().indexOf(q) !== -1 || r.room.toLowerCase().indexOf(q) !== -1;
@@ -116,6 +148,7 @@
         input.value = opt.dataset.name;
         results.style.display = 'none';
         nameField.style.display = 'none';
+        showPrefs(opt.dataset.id);
     });
 
     document.addEventListener('click', function(e) {
@@ -127,6 +160,29 @@
     input.addEventListener('focus', function() {
         if (this.value) this.dispatchEvent(new Event('input'));
     });
+
+    // Editing an order that was placed for a resident: reflect that on load.
+    if (hidden.value) {
+        nameField.style.display = 'none';
+        showPrefs(hidden.value);
+    }
+})();
+
+(function() {
+    // Reveal a per-item note field only once its item is selected.
+    var checkboxes = document.querySelectorAll('.item-checkbox');
+    for (var i = 0; i < checkboxes.length; i++) {
+        checkboxes[i].addEventListener('change', function() {
+            var note = document.getElementById('note-' + this.dataset.item);
+            if (!note) return;
+            if (this.checked) {
+                note.style.display = 'block';
+            } else {
+                note.style.display = 'none';
+                note.value = '';
+            }
+        });
+    }
 })();
 </script>
 {% endblock %}

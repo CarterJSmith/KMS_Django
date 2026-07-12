@@ -48,6 +48,7 @@ class Order(models.Model):
     )
     customer_name = models.CharField(max_length=100)
     items_text = models.CharField(max_length=500, blank=True)
+    notes = models.CharField(max_length=500, blank=True)
     total = models.DecimalField(max_digits=8, decimal_places=2, default=0)
     status = models.CharField(
         max_length=20,
@@ -98,6 +99,7 @@ class OrderItem(models.Model):
     menu_item_name = models.CharField(max_length=100)
     price = models.DecimalField(max_digits=6, decimal_places=2)
     quantity = models.PositiveIntegerField(default=1)
+    notes = models.CharField(max_length=255, blank=True)
 
     def __str__(self):
         return f"{self.quantity}x {self.menu_item_name}"
