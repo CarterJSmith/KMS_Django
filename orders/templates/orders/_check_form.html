@@ -1,0 +1,20 @@
+{% comment %}
+Inline wellness-check form for one resident+meal. Expects `resident` and
+`meal_type` in context, plus `report` (for today's date) and `outcome_choices`.
+{% endcomment %}
+<form method="post" action="{% url 'resident_check' building_slug=building.slug resident_pk=resident.pk %}" style="margin-top: 0.5rem;">
+    {% csrf_token %}
+    <input type="hidden" name="meal_type" value="{{ meal_type }}">
+    <input type="hidden" name="date" value="{{ report.evaluated_at|date:'Y-m-d' }}">
+    <textarea name="note" rows="2" class="form-input" required placeholder="Why didn't they eat? What did you observe?"></textarea>
+    <div style="display: flex; align-items: center; gap: 1rem; margin-top: 0.5rem; flex-wrap: wrap;">
+        <span style="font-size: 0.85rem;">
+            {% for value, label in outcome_choices %}
+            <label style="margin-right: 0.75rem;">
+                <input type="radio" name="outcome" value="{{ value }}"{% if forloop.first %} checked{% endif %}> {{ label }}
+            </label>
+            {% endfor %}
+        </span>
+        <button type="submit" class="btn btn-sm" style="margin-left: auto;">Save check</button>
+    </div>
+</form>

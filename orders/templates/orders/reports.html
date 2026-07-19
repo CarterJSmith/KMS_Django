@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+
+{% block title %}Reports - {{ building.name }}{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+    <h1 style="margin-bottom: 0;">Reports</h1>
+    <span>
+        <a href="{% url 'check_log' building_slug=building.slug %}" class="btn" style="background: #495057;">Check Log</a>
+        <a href="{% url 'report_settings' building_slug=building.slug %}" class="btn" style="margin-left: 0.5rem; background: #6c757d;">Meal Times</a>
+    </span>
+</div>
+
+<div class="card">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+        <h2 style="margin-bottom: 0;">Hasn't Eaten</h2>
+        <span style="color: #888; font-size: 0.85rem;">as of {{ report.evaluated_at|date:"g:i A" }}</span>
+    </div>
+
+    {% if not report.resident_total %}
+    <p style="color: #888;">No residents in this building yet.</p>
+    {% elif not report.groups %}
+    <p style="color: #888;">No meals have finished serving yet today. Check back after the first meal window closes.</p>
+    {% else %}
+    {% for group in report.groups %}
+    <div style="margin-bottom: 1.5rem;">
+        <div style="display: flex; align-items: baseline; gap: 0.5rem; border-bottom: 2px solid #eee; padding-bottom: 0.4rem; margin-bottom: 0.6rem;">
+            <strong style="font-size: 1.05rem;">{{ group.label }}</strong>
+            <span style="color: #888; font-size: 0.8rem;">served until {{ group.end|time:"g:i A" }}</span>
+            <span style="margin-left: auto; font-size: 0.85rem;">
+                {% if group.unresolved %}<span style="color: #c0392b; font-weight: 600;">{{ group.unresolved }} unresolved</span>{% else %}<span style="color: #2b8a3e;">all handled</span>{% endif %}
+                <span style="color: #999;"> · {{ group.fed_count }}/{{ group.total }} fed</span>
+            </span>
+        </div>
+
+        {% if not group.entries %}
+        <p style="color: #2b8a3e; padding: 0.25rem 0;">✓ Everyone was fed.</p>
+        {% endif %}
+
+        {% for entry in group.entries %}
+        {% if entry.state == 'unchecked' %}
+        <div style="border-left: 3px solid #e74c3c; background: #fdf2f2; border-radius: 4px; margin-bottom: 0.4rem; padding: 0.5rem 0.75rem;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span><strong>{{ entry.resident.lastname }}, {{ entry.resident.firstname }}</strong>
+                    <a href="{% url 'resident_check_history' building_slug=building.slug resident_pk=entry.resident.pk %}" style="font-size: 0.8rem; color: #888; margin-left: 0.4rem;">history</a>
+                </span>
+                <span style="color: #888; font-size: 0.85rem;">Room {{ entry.resident.roomNum }}</span>
+            </div>
+            <details style="margin-top: 0.4rem;">
+                <summary style="cursor: pointer; color: #c0392b; font-size: 0.85rem;">Check in</summary>
+                {% include "orders/_check_form.html" with resident=entry.resident meal_type=group.meal_type %}
+            </details>
+        </div>
+
+        {% else %}
+        {% if entry.state == 'ok' %}
+        <div style="border-left: 3px solid #2b8a3e; background: #f1f9f2; border-radius: 4px; margin-bottom: 0.4rem; padding: 0.5rem 0.75rem;">
+        {% else %}
+        <div style="border-left: 3px solid #e67700; background: #fff8ef; border-radius: 4px; margin-bottom: 0.4rem; padding: 0.5rem 0.75rem;">
+        {% endif %}
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span>
+                    <strong>{{ entry.resident.lastname }}, {{ entry.resident.firstname }}</strong>
+                    {% if entry.state == 'ok' %}
+                    <span style="color: #2b8a3e; font-size: 0.75rem; font-weight: 600; margin-left: 0.4rem;">CHECKED · OK</span>
+                    {% else %}
+                    <span style="color: #e67700; font-size: 0.75rem; font-weight: 600; margin-left: 0.4rem;">CHECKED · FOLLOW-UP</span>
+                    {% endif %}
+                    <a href="{% url 'resident_check_history' building_slug=building.slug resident_pk=entry.resident.pk %}" style="font-size: 0.8rem; color: #888; margin-left: 0.4rem;">history</a>
+                </span>
+                <span style="color: #888; font-size: 0.85rem;">Room {{ entry.resident.roomNum }}</span>
+            </div>
+            <p style="margin-top: 0.35rem; font-size: 0.9rem; color: #444;">“{{ entry.check.note }}”</p>
+            <p style="color: #999; font-size: 0.78rem; margin-top: 0.2rem;">
+                {{ entry.check.checked_by.get_full_name|default:entry.check.checked_by.username|default:"—" }}, {{ entry.check.created_at|date:"g:i A" }}
+            </p>
+            <details style="margin-top: 0.3rem;">
+                <summary style="cursor: pointer; color: #666; font-size: 0.82rem;">Add another check</summary>
+                {% include "orders/_check_form.html" with resident=entry.resident meal_type=group.meal_type %}
+            </details>
+        </div>
+        {% endif %}
+        {% endfor %}
+    </div>
+    {% endfor %}
+    {% endif %}
+
+    {% if report.upcoming %}
+    <p style="color: #999; font-size: 0.8rem; margin-top: 1rem; border-top: 1px solid #eee; padding-top: 0.75rem;">
+        Still serving:
+        {% for w in report.upcoming %}{{ w.label }} (until {{ w.end|time:"g:i A" }}){% if not forloop.last %}, {% endif %}{% endfor %}
+    </p>
+    {% endif %}
+</div>
+
+<a href="{% url 'building_dashboard' building_slug=building.slug %}" class="btn" style="background: #95a5a6; margin-top: 1rem;">Back to Dashboard</a>
+{% endblock %}

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block title %}Check Log - {{ building.name }}{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+    <h1 style="margin-bottom: 0;">Check Log</h1>
+    <a href="{% url 'reports' building_slug=building.slug %}" class="btn" style="background: #95a5a6;">Back to Reports</a>
+</div>
+
+<div class="card">
+    <p style="color: #888; font-size: 0.85rem; margin-bottom: 0.75rem;">{{ total_count }} check{{ total_count|pluralize }} logged</p>
+    {% for check in checks %}
+    <div style="padding: 0.6rem 0; border-bottom: 1px solid #eee;">
+        <div style="display: flex; justify-content: space-between; align-items: baseline;">
+            <span>
+                <strong>{{ check.resident.lastname }}, {{ check.resident.firstname }}</strong>
+                <span style="color: #888; font-size: 0.85rem;">· {{ check.get_meal_type_display }} · {{ check.date|date:"M j, Y" }}</span>
+            </span>
+            {% if check.outcome == 'ok' %}
+            <span style="color: #2b8a3e; font-size: 0.75rem; font-weight: 600;">OK</span>
+            {% else %}
+            <span style="color: #e67700; font-size: 0.75rem; font-weight: 600;">FOLLOW-UP</span>
+            {% endif %}
+        </div>
+        <p style="font-size: 0.9rem; color: #444; margin-top: 0.25rem;">“{{ check.note }}”</p>
+        <p style="color: #999; font-size: 0.78rem; margin-top: 0.2rem;">
+            {{ check.checked_by.get_full_name|default:check.checked_by.username|default:"—" }}, {{ check.created_at|date:"M j, Y g:i A" }}
+        </p>
+    </div>
+    {% empty %}
+    <p style="color: #888;">No checks have been logged yet.</p>
+    {% endfor %}
+
+    {% if page_obj.has_other_pages %}
+    <div style="margin-top: 1rem; display: flex; gap: 0.5rem; align-items: center;">
+        {% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}" class="btn btn-sm">Previous</a>{% endif %}
+        <span style="color: #888; font-size: 0.85rem;">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}" class="btn btn-sm">Next</a>{% endif %}
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

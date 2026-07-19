@@ -8,6 +8,8 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
+from orders.reports import unfed_report
+
 from .forms import StaffAccountCreateForm, StaffPasswordResetForm
 from .models import COOK_GROUP, EMPLOYEE_GROUP, Building, User
 
@@ -38,11 +40,14 @@ def building_dashboard(request, building_slug):
     if not request.user.can_access_building(building):
         raise Http404
     user = request.user
+    is_manager = user.has_manager_powers(building)
     return render(request, 'buildings/dashboard.html', {
         'building': building,
         'is_cook_or_manager': user.has_cook_powers(building),
-        'is_manager': user.has_manager_powers(building),
+        'is_manager': is_manager,
         'can_manage_accounts': user.can_manage_accounts(building),
+        # Unresolved misses (never checked + needs-follow-up), for the Reports badge.
+        'reports_unfed_count': unfed_report(building)['unresolved_count'] if is_manager else 0,
     })
 
 

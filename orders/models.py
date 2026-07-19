@@ -1,6 +1,8 @@
 from django.conf import settings
 from django.db import models
 
+from menus.models import MenuItem
+
 
 class DeliveryLocation(models.Model):
     building = models.ForeignKey(
@@ -129,6 +131,76 @@ class OrderStatusChange(models.Model):
 
     def __str__(self):
         return f"Order #{self.order_id}: {self.old_status} -> {self.new_status}"
+
+
+class MealWindow(models.Model):
+    """Per-building serving window for a meal, used by the "hasn't eaten"
+    report to decide when a meal's cutoff has passed and which fulfilled
+    orders count toward it. Buildings without rows fall back to the defaults
+    in orders.reports.DEFAULT_MEAL_WINDOWS.
+    """
+    building = models.ForeignKey(
+        'buildings.Building',
+        on_delete=models.CASCADE,
+        related_name='meal_windows',
+    )
+    meal_type = models.CharField(max_length=20, choices=MenuItem.MealType.choices)
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+
+    class Meta:
+        unique_together = ['building', 'meal_type']
+        ordering = ['start_time']
+
+    def __str__(self):
+        return f"{self.building.name} {self.get_meal_type_display()} ({self.start_time}–{self.end_time})"
+
+
+class WellnessCheck(models.Model):
+    """An auditable record that a staff member checked on a resident who missed
+    a meal. Append-only: state is never edited in place — escalating or clearing
+    a concern means logging another check. The latest check for a given
+    (resident, date, meal) decides the resident's current status on the report.
+    """
+    class Outcome(models.TextChoices):
+        OK = 'ok', 'OK'
+        FOLLOW_UP = 'follow_up', 'Needs follow-up'
+
+    resident = models.ForeignKey(
+        'Resident.Resident',
+        on_delete=models.CASCADE,
+        related_name='wellness_checks',
+    )
+    building = models.ForeignKey(
+        'buildings.Building',
+        on_delete=models.CASCADE,
+        related_name='wellness_checks',
+    )
+    date = models.DateField()
+    meal_type = models.CharField(max_length=20, choices=MenuItem.MealType.choices)
+    note = models.TextField()
+    outcome = models.CharField(
+        max_length=20,
+        choices=Outcome.choices,
+        default=Outcome.OK,
+    )
+    checked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='wellness_checks',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['building', 'date']),
+            models.Index(fields=['resident', 'date']),
+        ]
+
+    def __str__(self):
+        return f"Check on {self.resident} ({self.meal_type} {self.date}) - {self.get_outcome_display()}"
 
 
 class Notification(models.Model):

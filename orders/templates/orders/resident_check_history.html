@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+
+{% block title %}Check History - {{ resident.firstname }} {{ resident.lastname }}{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+    <h1 style="margin-bottom: 0;">{{ resident.firstname }} {{ resident.lastname }} <span style="color: #888; font-weight: normal; font-size: 1rem;">· Room {{ resident.roomNum }}</span></h1>
+    <a href="{% url 'reports' building_slug=building.slug %}" class="btn" style="background: #95a5a6;">Back to Reports</a>
+</div>
+
+<div class="card">
+    <h2>Wellness Check History</h2>
+    {% for check in checks %}
+    <div style="padding: 0.6rem 0; border-bottom: 1px solid #eee;">
+        <div style="display: flex; justify-content: space-between; align-items: baseline;">
+            <span style="color: #555; font-size: 0.9rem;">{{ check.get_meal_type_display }} · {{ check.date|date:"M j, Y" }}</span>
+            {% if check.outcome == 'ok' %}
+            <span style="color: #2b8a3e; font-size: 0.75rem; font-weight: 600;">OK</span>
+            {% else %}
+            <span style="color: #e67700; font-size: 0.75rem; font-weight: 600;">FOLLOW-UP</span>
+            {% endif %}
+        </div>
+        <p style="font-size: 0.9rem; color: #444; margin-top: 0.25rem;">“{{ check.note }}”</p>
+        <p style="color: #999; font-size: 0.78rem; margin-top: 0.2rem;">
+            {{ check.checked_by.get_full_name|default:check.checked_by.username|default:"—" }}, {{ check.created_at|date:"M j, Y g:i A" }}
+        </p>
+    </div>
+    {% empty %}
+    <p style="color: #888;">No checks have been logged for this resident.</p>
+    {% endfor %}
+</div>
+{% endblock %}

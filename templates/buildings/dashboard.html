@@ -22,7 +22,8 @@
 {% if is_manager %}
 <div class="card" style="margin-top: 1.5rem;">
     <h2>Management</h2>
-    <a href="{% url 'menu_list' building_slug=building.slug %}" class="btn" style="background: #e67700;">Menus</a>
+    <a href="{% url 'reports' building_slug=building.slug %}" class="btn" style="position: relative; background: #1864ab;">Reports{% if reports_unfed_count %}<span class="notif-badge">{{ reports_unfed_count }}</span>{% endif %}</a>
+    <a href="{% url 'menu_list' building_slug=building.slug %}" class="btn" style="margin-left: 0.5rem; background: #e67700;">Menus</a>
     <a href="{% url 'delivery_location_list' building_slug=building.slug %}" class="btn" style="margin-left: 0.5rem; background: #555;">Delivery Locations</a>
     {% if can_manage_accounts %}
     <a href="{% url 'account_list' building_slug=building.slug %}" class="btn" style="margin-left: 0.5rem; background: #c92a2a;">Manage Staff</a>

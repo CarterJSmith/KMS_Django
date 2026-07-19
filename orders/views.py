@@ -1,6 +1,7 @@
 from datetime import timedelta
 from decimal import Decimal
 
+from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db.models import Q
@@ -13,14 +14,17 @@ from buildings.models import Building
 from menus.models import Menu, MenuItem
 from Resident.models import Resident
 
-from .forms import DeliveryLocationForm
+from .forms import DeliveryLocationForm, MealWindowsForm, WellnessCheckForm
 from .models import (
     DeliveryLocation,
+    MealWindow,
     Notification,
     Order,
     OrderItem,
     OrderStatusChange,
+    WellnessCheck,
 )
+from .reports import MEAL_ORDER, get_meal_windows, unfed_report
 
 
 def _get_building_or_404(request, building_slug):
@@ -479,4 +483,116 @@ def delivery_location_delete(request, building_slug, pk):
     return TemplateResponse(request, 'orders/delivery_location_confirm_delete.html', {
         'building': building,
         'location': location,
+    })
+
+
+# --- Reports (manager) ---
+
+def reports(request, building_slug):
+    """Reports home. For now, the "hasn't eaten" tracker; more to come."""
+    building = _check_manager(request, building_slug)
+    report = unfed_report(building)
+    return TemplateResponse(request, 'orders/reports.html', {
+        'building': building,
+        'report': report,
+        'outcome_choices': WellnessCheck.Outcome.choices,
+    })
+
+
+def resident_check(request, building_slug, resident_pk):
+    """Log an auditable wellness check on a resident who missed a meal."""
+    building = _check_manager(request, building_slug)
+    resident = get_object_or_404(Resident, pk=resident_pk, building=building)
+    if request.method == 'POST':
+        form = WellnessCheckForm(request.POST)
+        if form.is_valid():
+            WellnessCheck.objects.create(
+                resident=resident,
+                building=building,
+                date=form.cleaned_data['date'],
+                meal_type=form.cleaned_data['meal_type'],
+                note=form.cleaned_data['note'],
+                outcome=form.cleaned_data['outcome'],
+                checked_by=request.user,
+            )
+            messages.success(
+                request,
+                f'Check logged for {resident.firstname} {resident.lastname}.',
+            )
+        else:
+            # The form is inline on the report; surface the problem plainly.
+            messages.error(request, 'A note is required to log a check.')
+    return redirect('reports', building_slug=building.slug)
+
+
+def check_log(request, building_slug):
+    """Building-wide audit log of every wellness check."""
+    building = _check_manager(request, building_slug)
+    checks = (
+        WellnessCheck.objects
+        .filter(building=building)
+        .select_related('resident', 'checked_by')
+    )
+    paginator = Paginator(checks, 25)
+    page_obj = paginator.get_page(request.GET.get('page'))
+    return TemplateResponse(request, 'orders/check_log.html', {
+        'building': building,
+        'checks': page_obj,
+        'page_obj': page_obj,
+        'total_count': paginator.count,
+    })
+
+
+def resident_check_history(request, building_slug, resident_pk):
+    """Every wellness check logged for a single resident, newest first."""
+    building = _check_manager(request, building_slug)
+    resident = get_object_or_404(Resident, pk=resident_pk, building=building)
+    checks = (
+        resident.wellness_checks
+        .select_related('checked_by')
+        .all()
+    )
+    return TemplateResponse(request, 'orders/resident_check_history.html', {
+        'building': building,
+        'resident': resident,
+        'checks': checks,
+    })
+
+
+def report_settings(request, building_slug):
+    """Edit the building's meal serving windows used by the tracker."""
+    building = _check_manager(request, building_slug)
+    windows = {w['meal_type']: w for w in get_meal_windows(building)}
+
+    if request.method == 'POST':
+        form = MealWindowsForm(request.POST)
+        if form.is_valid():
+            for meal in MEAL_ORDER:
+                MealWindow.objects.update_or_create(
+                    building=building,
+                    meal_type=meal,
+                    defaults={
+                        'start_time': form.cleaned_data[f'{meal}_start'],
+                        'end_time': form.cleaned_data[f'{meal}_end'],
+                    },
+                )
+            messages.success(request, 'Meal times updated.')
+            return redirect('reports', building_slug=building.slug)
+    else:
+        initial = {}
+        for meal in MEAL_ORDER:
+            initial[f'{meal}_start'] = windows[meal]['start']
+            initial[f'{meal}_end'] = windows[meal]['end']
+        form = MealWindowsForm(initial=initial)
+
+    meals = [
+        {'label': windows[meal]['label'],
+         'start': form[f'{meal}_start'],
+         'end': form[f'{meal}_end']}
+        for meal in MEAL_ORDER
+    ]
+    return TemplateResponse(request, 'orders/report_settings.html', {
+        'building': building,
+        'form': form,
+        'meals': meals,
     })
