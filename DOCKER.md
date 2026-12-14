@@ -70,7 +70,8 @@ The same Compose stack can run on a Docker-enabled AWS EC2 host. A future
 GitHub Actions/Terraform deployment can build and publish this image, provision
 the host and its networking/storage, then have the host pull the selected image
 tag and run `docker compose up -d`. The host also needs `compose.yaml` and the
-production configuration; those are not contained in the app image.
+production configuration; those are not contained in the app image. The CI
+workflow runs checks and tests but does not publish or deploy the image.
 
 Configure production values through a protected `.env` file or the host's
 secret management mechanism:
@@ -95,6 +96,11 @@ termination. `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS` must match the public
 hostname and scheme.
 
 ## GitHub Actions and AWS credentials
+
+The `.github/workflows/build.yml` workflow runs on pushes to `main` and pull
+requests. It checks the Django configuration and migrations, then runs the
+pytest suite against a temporary PostgreSQL service. Future image publishing or
+deployment workflows should require this build workflow to pass.
 
 The GitHub Actions runner needs permission to publish the image to GHCR and to
 deploy infrastructure/application updates. Prefer GitHub Actions OIDC with a
