@@ -2,8 +2,8 @@ name: Build
 
 on:
   push:
-    branches: [Iac/main]
-  pull_request:
+    branches:
+      - "IaC/main"
 
 permissions:
   contents: read
