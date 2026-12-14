@@ -1,6 +1,7 @@
 # --- Secrets / environment (never commit) ---
 .env
 .env.*
+!.env.example
 *.pem
 
 # --- Internal deployment runbook (kept out of git on purpose) ---

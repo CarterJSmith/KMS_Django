@@ -19,8 +19,8 @@ class Building(models.Model):
 
 # Role group names. The system superuser is NOT a group — it is the true,
 # system-wide admin. Everything below is scoped to one or more buildings.
-ADMIN_GROUP = 'regional_director'   # building-level admin over the buildings they cover
-SUPPORT_GROUP = 'support'           # outside customer support; reaches every building
+ADMIN_GROUP = 'regional_director'
+SUPPORT_GROUP = 'support'          
 MANAGER_GROUP = 'manager'
 COOK_GROUP = 'cook'
 EMPLOYEE_GROUP = 'employee'

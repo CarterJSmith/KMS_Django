@@ -5,12 +5,31 @@ Django settings for core project.
 import os
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # --- Security ---
-SECRET_KEY = os.environ.get('SECRET_KEY', 'django-insecure-g_ly+s)crrg4dhe%(@!o7*yzx&oof9c%p2-am+1(+9al3p!xmu')
-DEBUG = os.environ.get('DEBUG', 'True') == 'True'
-ALLOWED_HOSTS = os.environ.get('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
+DEBUG = os.environ.get('DEBUG', 'True').lower() in {'true', '1', 'yes', 'on'}
+SECRET_KEY = os.environ.get('SECRET_KEY')
+if not SECRET_KEY:
+    if not DEBUG:
+        raise ImproperlyConfigured('SECRET_KEY must be set when DEBUG is disabled.')
+    SECRET_KEY = 'django-insecure-local-development-only'
+elif not DEBUG and SECRET_KEY.startswith('django-insecure-'):
+    raise ImproperlyConfigured('Use a production SECRET_KEY when DEBUG is disabled.')
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.environ.get('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
+    if host.strip()
+]
+if not DEBUG and ALLOWED_HOSTS == ['localhost', '127.0.0.1']:
+    raise ImproperlyConfigured('Set ALLOWED_HOSTS for the production hostname.')
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get('CSRF_TRUSTED_ORIGINS', '').split(',')
+    if origin.strip()
+]
 
 # --- Applications ---
 INSTALLED_APPS = [
@@ -29,6 +48,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -62,14 +82,22 @@ WSGI_APPLICATION = 'core.wsgi.application'
 
 # --- Database ---
 # Uses PostgreSQL in production (env vars set), SQLite locally (fallback)
-if os.environ.get('DB_HOST'):
+DB_HOST = os.environ.get('DB_HOST')
+if not DEBUG and not DB_HOST:
+    raise ImproperlyConfigured('DB_HOST must be set when DEBUG is disabled.')
+if DB_HOST:
+    DB_PASSWORD = os.environ.get('DB_PASSWORD', '')
+    if not DEBUG and (
+        not DB_PASSWORD or DB_PASSWORD == 'local-only-postgres-password'
+    ):
+        raise ImproperlyConfigured('Set a production DB_PASSWORD when DEBUG is disabled.')
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.postgresql',
             'NAME': os.environ.get('DB_NAME', 'kmsdb'),
             'USER': os.environ.get('DB_USER', 'kmsadmin'),
-            'PASSWORD': os.environ.get('DB_PASSWORD', ''),
-            'HOST': os.environ.get('DB_HOST', ''),
+            'PASSWORD': DB_PASSWORD,
+            'HOST': DB_HOST,
             'PORT': os.environ.get('DB_PORT', '5432'),
             'CONN_MAX_AGE': 60,
         }
@@ -97,46 +125,35 @@ USE_I18N = True
 USE_TZ = True
 
 # --- Static and Media Files ---
-# In production: served from S3. Locally: served from disk.
 AWS_ACCESS_KEY_ID = os.environ.get('AWS_ACCESS_KEY_ID', '')
 AWS_SECRET_ACCESS_KEY = os.environ.get('AWS_SECRET_ACCESS_KEY', '')
 AWS_STORAGE_BUCKET_NAME = os.environ.get('AWS_STORAGE_BUCKET_NAME', '')
 AWS_S3_REGION_NAME = os.environ.get('AWS_S3_REGION_NAME', 'us-east-1')
-# Region-aware virtual-hosted domain. `bucket.s3.amazonaws.com` only serves
-# us-east-1 buckets directly; including the region works for every region.
 AWS_S3_CUSTOM_DOMAIN = f'{AWS_STORAGE_BUCKET_NAME}.s3.{AWS_S3_REGION_NAME}.amazonaws.com'
-# ACLs are disabled on modern buckets (Object Ownership = Bucket owner enforced),
-# so uploads must NOT send an ACL. Public read is granted by the bucket policy.
 AWS_DEFAULT_ACL = None
-# Serve clean, non-expiring public URLs (assets are public via the bucket
-# policy). Without this, S3Storage signs every URL with an expiring querystring.
 AWS_QUERYSTRING_AUTH = False
 AWS_S3_OBJECT_PARAMETERS = {'CacheControl': 'max-age=86400'}
 
+STATIC_URL = '/static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+MEDIA_ROOT = BASE_DIR / 'media'
+MEDIA_URL = '/media/'
+STORAGES = {
+    'default': {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+    },
+    'staticfiles': {
+        'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage',
+    },
+}
+
 if AWS_STORAGE_BUCKET_NAME:
     INSTALLED_APPS.append('storages')
-    # Django 5.1+ removed STATICFILES_STORAGE/DEFAULT_FILE_STORAGE; the STORAGES
-    # dict is the only supported way to point static + media at S3. Without this
-    # collectstatic silently writes to local disk and never reaches the bucket.
-    STORAGES = {
-        # 'location' prefixes keep static and media separate in the bucket and
-        # make storage.url() produce /static/... and /media/... paths.
-        'default': {
-            'BACKEND': 'storages.backends.s3boto3.S3Boto3Storage',
-            'OPTIONS': {'location': 'media'},
-        },
-        'staticfiles': {
-            'BACKEND': 'storages.backends.s3boto3.S3Boto3Storage',
-            'OPTIONS': {'location': 'static'},
-        },
+    STORAGES['default'] = {
+        'BACKEND': 'storages.backends.s3boto3.S3Boto3Storage',
+        'OPTIONS': {'location': 'media'},
     }
-    STATIC_URL = f'https://{AWS_S3_CUSTOM_DOMAIN}/static/'
     MEDIA_URL = f'https://{AWS_S3_CUSTOM_DOMAIN}/media/'
-else:
-    STATIC_URL = 'static/'
-    STATICFILES_DIRS = []
-
-STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 # --- Auth ---
 AUTH_USER_MODEL = 'buildings.User'
@@ -183,3 +200,5 @@ if not DEBUG:
     X_FRAME_OPTIONS = 'DENY'
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
+    if os.environ.get('TRUST_X_FORWARDED_PROTO', '').lower() in {'true', '1', 'yes', 'on'}:
+        SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
