@@ -68,24 +68,13 @@ jobs:
           terraform_version: 1.9.8
 
       - name: Terraform init
-        run: >-
-          terraform init -input=false
-          -backend-config="organization=${TF_CLOUD_ORGANIZATION}"
-          -backend-config="workspaces.name=${TF_CLOUD_WORKSPACE}"
+        run: terraform init -input=false
 
       - name: Terraform plan
-        shell: bash
-        run: |
-          set -euo pipefail
-          resources="$(terraform state list)"
-          if grep -Fxq "aws_instance.app" <<< "$resources"; then
-            terraform plan -input=false -replace=aws_instance.app -out=tfplan
-          else
-            terraform plan -input=false -out=tfplan
-          fi
+        run: terraform plan -input=false
 
       - name: Terraform apply
-        run: terraform apply -input=false -auto-approve tfplan
+        run: terraform apply -input=false --auto-approve
 
       - name: Print deployment details
         run: |
