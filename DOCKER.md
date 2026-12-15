@@ -37,97 +37,106 @@ PostgreSQL and local uploads are stored in named Docker volumes. **Do not** run
 
 ## Build and publish the image
 
-Build the image using the tag referenced by the Compose file. The Dockerfile
-adds its GitHub repository source label so GitHub Container Registry can link
-the package to this repository:
+The Dockerfile adds the GitHub repository source label. The build workflow
+publishes the tested image to Docker Hub as `latest` and as a commit-specific
+tag after successful tests on `IaC/main`. Configure the repository Actions
+secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` with a Docker Hub account
+and access token that can push to `carterjsmith/kms_django`.
+
+To publish manually instead:
 
 ```sh
-docker build -t ghcr.io/carterjsmith/kms_django:latest .
+docker login
+docker buildx build --platform linux/amd64 --tag carterjsmith/kms_django:latest --push .
 docker compose up -d
 ```
 
-To publish a multi-platform image to GitHub Container Registry, authenticate
-with `ghcr.io`, then build and push the platforms you intend to support:
-
-```sh
-docker login ghcr.io
-docker buildx build --platform linux/amd64,linux/arm64 --tag ghcr.io/carterjsmith/kms_django:1.0.0 --push .
-```
-
-On another machine, provide `compose.yaml` and use the published image tag in
-`.env`:
+Compose defaults to the Docker Hub image; override it in `.env` if needed:
 
 ```dotenv
-KMS_IMAGE=ghcr.io/carterjsmith/kms_django:1.0.0
+KMS_IMAGE=carterjsmith/kms_django:latest
 ```
 
-Then run `docker compose up -d`; Compose pulls the image and starts the app and
-PostgreSQL. For a private registry package, authenticate on that machine first.
+Run `docker compose up -d` to pull the image and start the app and PostgreSQL.
 
 ## Run on AWS
 
-The same Compose stack can run on a Docker-enabled AWS EC2 host. A future
-GitHub Actions/Terraform deployment can build and publish this image, provision
-the host and its networking/storage, then have the host pull the selected image
-tag and run `docker compose up -d`. The host also needs `compose.yaml` and the
-production configuration; those are not contained in the app image. The CI
-workflow runs checks and tests but does not publish or deploy the image.
+The Terraform configuration in `iac/` launches one Amazon Linux 2023 EC2
+instance, installs Docker, pulls the public Docker Hub image
+`carterjsmith/kms_django:latest`, and starts the Django app. It
+uses the default VPC and a configurable Availability Zone (default
+`us-east-1a`), and does not create ECS, RDS, S3, or a load balancer. The
+instance runs migrations and creates an initial Django administrator at
+startup. The selected zone must contain a default-VPC subnet and support the
+chosen instance type.
+If you change `aws_region`, set `availability_zone` to an AZ in that region.
+For example, if `us-east-1a` has no usable default subnet, retry with one of
+the other AZs supported by `t3.micro` in the AWS error message:
+`terraform apply -var="availability_zone=us-east-1b"`.
 
-Configure production values through a protected `.env` file or the host's
-secret management mechanism:
+The demo uses SQLite and the EC2 root disk, with no separate data volume or
+backups. Terminating or replacing the instance loses the database and uploaded
+files; stopping and starting it generally retains them. The public IP can
+change after the instance is replaced or stopped and started.
 
-```dotenv
-KMS_IMAGE=ghcr.io/carterjsmith/kms_django:1.0.0
-SECRET_KEY=<unique-generated-secret>
-DEBUG=False
-ALLOWED_HOSTS=<public-hostname>
-CSRF_TRUSTED_ORIGINS=https://<public-hostname>
-DB_PASSWORD=<strong-unique-database-password>
-TRUST_X_FORWARDED_PROTO=True
+The image must be public and built for Linux x86_64. Push to `IaC/main`; after
+the tests pass, GitHub Actions publishes `latest` and a commit-specific tag.
+For the initial EC2 deployment, run from the repository root:
+
+```powershell
+cd iac
+terraform init
+terraform fmt -check
+terraform validate
+terraform plan
+terraform apply
 ```
 
-Do not commit this file or put these values in the image. The app rejects the
-development-only Django key and PostgreSQL password when `DEBUG=False`. Put a
-TLS-terminating reverse proxy or load balancer in front of the app, and restrict
-network access to the published app port to that proxy. Set
-`TRUST_X_FORWARDED_PROTO=True` only when that trusted proxy overwrites the
-`X-Forwarded-Proto` header; this lets Django recognize HTTPS after TLS
-termination. `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS` must match the public
-hostname and scheme.
+Terraform prints the application URL after `apply`; retrieve it later with:
+
+```powershell
+terraform output -raw app_url
+```
+
+The site may take a few minutes after `apply` while EC2 installs Docker and
+starts the container. The initial username is shown by
+`terraform output -raw bootstrap_admin_username`; read its generated password
+with:
+
+```powershell
+terraform output -raw bootstrap_admin_password
+```
+
+To deploy a specific build, set `app_image` to its commit-specific tag in
+`terraform.tfvars` (or pass `-var="app_image=carterjsmith/kms_django:sha-..."`).
+Changing the image replaces the EC2 instance, so the demo database and uploads
+are lost. With the default `latest` tag, a new Docker Hub push does not update
+an already-running EC2 instance; after the workflow publishes, force Terraform
+to replace the instance to pull the updated image:
+
+```powershell
+terraform apply -replace="aws_instance.app"
+```
+
+Replacement loses the demo database and uploads.
+
+By default, the security group allows HTTP access from anywhere on port 8000.
+For a restricted demo, set `allowed_cidr_blocks` in `terraform.tfvars` to your
+public IPv4 CIDR (for example, `["203.0.113.10/32"]`).
+
+Review the Terraform plan before applying. If your state still tracks the
+previous ECS deployment, Terraform will plan to remove those ECS resources and
+create the EC2 instance instead. The generated Django key and admin password
+are stored in Terraform state and EC2 user data; anyone with access to those
+can read them. This demo serves plain HTTP with secure cookies disabled, so do
+not use it for sensitive data or real credentials.
 
 ## GitHub Actions and AWS credentials
 
-The `.github/workflows/build.yml` workflow runs on pushes to `main` and pull
-requests. It checks the Django configuration and migrations, then runs the
-pytest suite against a temporary PostgreSQL service. Future image publishing or
-deployment workflows should require this build workflow to pass.
-
-The GitHub Actions runner needs permission to publish the image to GHCR and to
-deploy infrastructure/application updates. Prefer GitHub Actions OIDC with a
-least-privilege AWS IAM role instead of long-lived AWS access keys. If static
-AWS access keys are required, store them as GitHub environment secrets, rotate
-them, and scope their IAM permissions narrowly. Use GitHub's built-in
-`GITHUB_TOKEN` with package write permission to publish to GHCR; use a
-read-only package token on the AWS host only if the image package is private.
-
-Do not bake AWS credentials, GitHub tokens, Django secrets, or database
-passwords into the image or pass deployment credentials to the app container.
-Terraform state can contain secret values, so avoid using Terraform to transport
-application secrets; retrieve them on the host from AWS Secrets Manager or
-Systems Manager Parameter Store using an EC2 instance role. The app container
-can use that same instance role for S3 access without static AWS keys.
-
-Use an immutable image tag (for example, a release version or commit SHA) for
-deployments rather than relying on `latest`. Build with Docker Buildx for
-`linux/amd64` and/or `linux/arm64` to match the EC2 instance architecture.
-
-S3 is optional for uploaded media. Set `AWS_STORAGE_BUCKET_NAME` and the region
-to use S3; prefer an AWS instance/task role over long-lived access keys. Without
-S3, uploads stay in the Compose-managed media volume. The PostgreSQL volume is
-local to that Docker host, so production deployments must arrange backups and
-recovery; use a managed database instead if you need managed availability and
-backup operations.
-
-The database volume is initialized only on first use. Changing its configured
-database name, user, or password later does not rewrite existing database
-credentials; handle such changes as PostgreSQL administration tasks.
+The `.github/workflows/build.yml` runs Django checks and tests, then publishes
+the Docker image on successful pushes to `IaC/main`; it does not deploy to AWS.
+Terraform can be run locally as above. A future Actions deployment should use
+GitHub OIDC with a least-privilege AWS IAM role rather than long-lived AWS keys.
+Keep the image public on Docker Hub unless registry authentication is added to
+the EC2 setup. Local Docker Compose still uses PostgreSQL and persistent named
+volumes; those are separate from the ephemeral EC2 demo.

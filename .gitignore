@@ -17,6 +17,13 @@ staticfiles/
 media/
 *.log
 
+# --- Terraform ---
+iac/.terraform/
+iac/*.tfstate
+iac/*.tfstate.*
+iac/*.tfvars
+iac/crash.log
+
 # --- Python ---
 __pycache__/
 *.py[cod]

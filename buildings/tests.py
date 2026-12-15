@@ -1,5 +1,10 @@
+import os
+from unittest.mock import patch
+
 from django.contrib.auth.models import Group
-from django.test import TestCase
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from .models import (
@@ -76,3 +81,75 @@ class BuildingAccessTests(TestCase):
 
         self.assertEqual(own_response.status_code, 200)
         self.assertEqual(other_response.status_code, 404)
+
+
+class LoginCsrfTests(TestCase):
+    @override_settings(CSRF_COOKIE_SECURE=False)
+    def test_http_login_post_accepts_csrf_cookie(self):
+        client = Client(enforce_csrf_checks=True)
+        login_url = reverse('login')
+
+        get_response = client.get(login_url)
+        self.assertEqual(get_response.status_code, 200)
+        csrf_cookie = get_response.cookies['csrftoken']
+        self.assertFalse(csrf_cookie['secure'])
+
+        post_response = client.post(
+            login_url,
+            {
+                'username': 'unknown-user',
+                'password': 'incorrect-password',
+                'csrfmiddlewaretoken': csrf_cookie.value,
+            },
+        )
+        self.assertEqual(post_response.status_code, 200)
+
+
+class CreateDefaultAdminCommandTests(TestCase):
+    bootstrap_environment = {
+        "BOOTSTRAP_ADMIN_USERNAME": "initial-admin",
+        "BOOTSTRAP_ADMIN_EMAIL": "admin@example.invalid",
+        "BOOTSTRAP_ADMIN_PASSWORD": "safe-generated-password",
+    }
+
+    @patch.dict(os.environ, bootstrap_environment)
+    def test_creates_a_superuser_from_environment(self):
+        call_command("create_default_admin")
+
+        user = User.objects.get(username="initial-admin")
+        self.assertTrue(user.is_staff)
+        self.assertTrue(user.is_superuser)
+        self.assertTrue(user.check_password("safe-generated-password"))
+
+    @patch.dict(os.environ, bootstrap_environment)
+    def test_existing_superuser_is_not_reset_on_subsequent_startup(self):
+        user = User.objects.create_superuser(
+            username="initial-admin",
+            email="old@example.invalid",
+            password="user-changed-password",
+        )
+
+        call_command("create_default_admin")
+
+        user.refresh_from_db()
+        self.assertTrue(user.check_password("user-changed-password"))
+        self.assertEqual(user.email, "old@example.invalid")
+
+    @patch.dict(
+        os.environ,
+        {
+            "BOOTSTRAP_ADMIN_USERNAME": "",
+            "BOOTSTRAP_ADMIN_EMAIL": "",
+            "BOOTSTRAP_ADMIN_PASSWORD": "",
+        },
+    )
+    def test_skips_when_bootstrap_is_not_configured(self):
+        call_command("create_default_admin")
+        self.assertEqual(User.objects.count(), 0)
+
+    @patch.dict(os.environ, bootstrap_environment)
+    def test_rejects_an_existing_non_superuser_with_the_bootstrap_username(self):
+        User.objects.create_user(username="initial-admin")
+
+        with self.assertRaisesMessage(CommandError, "refusing to change its privileges"):
+            call_command("create_default_admin")

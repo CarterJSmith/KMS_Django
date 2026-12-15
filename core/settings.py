@@ -30,6 +30,11 @@ CSRF_TRUSTED_ORIGINS = [
     for origin in os.environ.get('CSRF_TRUSTED_ORIGINS', '').split(',')
     if origin.strip()
 ]
+SECURE_COOKIES = os.environ.get(
+    'SECURE_COOKIES', 'False' if DEBUG else 'True'
+).lower() in {'true', '1', 'yes', 'on'}
+SESSION_COOKIE_SECURE = SECURE_COOKIES
+CSRF_COOKIE_SECURE = SECURE_COOKIES
 
 # --- Applications ---
 INSTALLED_APPS = [
@@ -81,10 +86,12 @@ TEMPLATES = [
 WSGI_APPLICATION = 'core.wsgi.application'
 
 # --- Database ---
-# Uses PostgreSQL in production (env vars set), SQLite locally (fallback)
+# DB_HOST selects PostgreSQL; production SQLite requires explicit opt-in.
 DB_HOST = os.environ.get('DB_HOST')
-if not DEBUG and not DB_HOST:
-    raise ImproperlyConfigured('DB_HOST must be set when DEBUG is disabled.')
+USE_EPHEMERAL_SQLITE = (
+    os.environ.get('USE_EPHEMERAL_SQLITE', 'False').lower()
+    in {'true', '1', 'yes', 'on'}
+)
 if DB_HOST:
     DB_PASSWORD = os.environ.get('DB_PASSWORD', '')
     if not DEBUG and (
@@ -102,13 +109,18 @@ if DB_HOST:
             'CONN_MAX_AGE': 60,
         }
     }
-else:
+elif DEBUG or USE_EPHEMERAL_SQLITE:
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
             'NAME': BASE_DIR / 'db.sqlite3',
         }
     }
+else:
+    raise ImproperlyConfigured(
+        'DB_HOST must be set when DEBUG is disabled unless '
+        'USE_EPHEMERAL_SQLITE is enabled.'
+    )
 
 # --- Password validation ---
 AUTH_PASSWORD_VALIDATORS = [
@@ -198,7 +210,5 @@ if not DEBUG:
     SECURE_BROWSER_XSS_FILTER = True
     SECURE_CONTENT_TYPE_NOSNIFF = True
     X_FRAME_OPTIONS = 'DENY'
-    SESSION_COOKIE_SECURE = True
-    CSRF_COOKIE_SECURE = True
     if os.environ.get('TRUST_X_FORWARDED_PROTO', '').lower() in {'true', '1', 'yes', 'on'}:
         SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')

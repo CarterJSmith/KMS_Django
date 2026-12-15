@@ -9,7 +9,7 @@ x-app-environment: &app-environment
   DB_NAME: ${DB_NAME:-kmsdb}
   DB_USER: ${DB_USER:-kmsadmin}
   DB_PASSWORD: ${DB_PASSWORD:-local-only-postgres-password}
-  DB_HOST: db
+  DB_HOST: ${DB_HOST:-db}
   DB_PORT: 5432
   AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
   AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
@@ -33,18 +33,25 @@ services:
     restart: unless-stopped
 
   migrate:
-    image: ${KMS_IMAGE:-ghcr.io/carterjsmith/kms_django:latest}
-    pull_policy: missing
-    command: ["python", "manage.py", "migrate", "--noinput"]
-    environment: *app-environment
+    image: ${KMS_IMAGE:-carterjsmith/kms_django:latest}
+    pull_policy: always
+    command:
+      - sh
+      - -c
+      - python manage.py migrate --noinput && python manage.py create_default_admin
+    environment:
+      <<: *app-environment
+      BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
     depends_on:
       db:
         condition: service_healthy
     restart: "no"
 
   web:
-    image: ${KMS_IMAGE:-ghcr.io/carterjsmith/kms_django:latest}
-    pull_policy: missing
+    image: ${KMS_IMAGE:-carterjsmith/kms_django:latest}
+    pull_policy: always
     environment: *app-environment
     ports:
       - "${APP_PORT:-8000}:8000"
