@@ -1,0 +1,81 @@
+name: Terraform Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      aws_region:
+        description: AWS region
+        required: true
+        default: us-east-1
+        type: string
+      availability_zone:
+        description: Availability Zone for the EC2 instance
+        required: true
+        default: us-east-1a
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-release-demo
+  cancel-in-progress: false
+
+jobs:
+  terraform:
+    name: Apply Terraform infrastructure
+    runs-on: ubuntu-latest
+    environment: demo
+    env:
+      AWS_ACCESS_KEY_ID: ${{ inputs.aws_access_key_id }}
+      AWS_SECRET_ACCESS_KEY: ${{ inputs.aws_secret_access_key }}
+      AWS_SESSION_TOKEN: ${{ inputs.aws_session_token }}
+      AWS_DEFAULT_REGION: ${{ inputs.aws_region }}
+      AWS_REGION: ${{ inputs.aws_region }}
+      TF_VAR_aws_region: ${{ inputs.aws_region }}
+      TF_VAR_availability_zone: ${{ inputs.availability_zone }}
+
+    defaults:
+      run:
+        working-directory: iac
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Mask temporary AWS credentials
+        shell: bash
+        run: |
+          echo "::add-mask::${AWS_ACCESS_KEY_ID}"
+          echo "::add-mask::${AWS_SECRET_ACCESS_KEY}"
+          echo "::add-mask::${AWS_SESSION_TOKEN}"
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+
+      - name: Terraform init
+        run: >-
+          terraform init -input=false
+          -backend-config="organization=${TF_CLOUD_ORGANIZATION}"
+          -backend-config="workspaces.name=${TF_CLOUD_WORKSPACE}"
+
+      - name: Terraform plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          resources="$(terraform state list)"
+          if grep -Fxq "aws_instance.app" <<< "$resources"; then
+            terraform plan -input=false -replace=aws_instance.app -out=tfplan
+          else
+            terraform plan -input=false -out=tfplan
+          fi
+
+      - name: Terraform apply
+        run: terraform apply -input=false -auto-approve tfplan
+
+      - name: Print deployment details
+        run: |
+          echo "Application URL: $(terraform output -raw app_url)"
+          echo "Initial administrator: $(terraform output -raw bootstrap_admin_username)"

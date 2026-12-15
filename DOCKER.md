@@ -40,7 +40,7 @@ PostgreSQL and local uploads are stored in named Docker volumes. **Do not** run
 The Dockerfile adds the GitHub repository source label. The build workflow
 publishes the tested image to Docker Hub as `latest` and as a commit-specific
 tag after successful tests on `IaC/main`. Configure the repository Actions
-secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` with a Docker Hub account
+secrets `DOCKER_USERNAME` and `DOCKER_PASSWORD` with a Docker Hub account
 and access token that can push to `carterjsmith/kms_django`.
 
 To publish manually instead:
@@ -131,12 +131,46 @@ are stored in Terraform state and EC2 user data; anyone with access to those
 can read them. This demo serves plain HTTP with secure cookies disabled, so do
 not use it for sensitive data or real credentials.
 
-## GitHub Actions and AWS credentials
+## GitHub Actions release
 
 The `.github/workflows/build.yml` runs Django checks and tests, then publishes
-the Docker image on successful pushes to `IaC/main`; it does not deploy to AWS.
-Terraform can be run locally as above. A future Actions deployment should use
-GitHub OIDC with a least-privilege AWS IAM role rather than long-lived AWS keys.
-Keep the image public on Docker Hub unless registry authentication is added to
-the EC2 setup. Local Docker Compose still uses PostgreSQL and persistent named
-volumes; those are separate from the ephemeral EC2 demo.
+the Docker image on successful pushes to `IaC/main`. The manual
+`.github/workflows/release.yml` workflow applies Terraform and prints the EC2
+URL. It replaces the existing EC2 instance on subsequent releases so it pulls
+the current `latest` image; replacement deletes demo data.
+
+The release workflow expects an HCP Terraform organization and workspace with
+**Local** execution mode. Add a GitHub Environment named `demo` and configure:
+
+- Environment secrets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and
+  `AWS_SESSION_TOKEN` with current AWS credentials, plus `TF_API_TOKEN` with an
+  HCP Terraform API token that can access the workspace.
+- Environment variables `TF_CLOUD_ORGANIZATION` and `TF_CLOUD_WORKSPACE` with
+  the HCP Terraform organization and workspace names.
+
+The workflow uses protected environment secrets rather than accepting AWS
+credentials as dispatch inputs. If using temporary AWS credentials, update
+their secrets before each run when they expire. The AWS role must also allow
+the EC2 describe and create operations Terraform needs; Actions cannot bypass
+AWS permission restrictions.
+
+The Terraform backend is HCP Terraform, not S3. Before the first Actions
+release, migrate the existing local state so the workspace knows about any
+resources already created. Review the plan before the first release: Terraform
+will remove resources in the state that are no longer defined by this EC2
+configuration. After migrating state, run `terraform plan` locally and inspect
+any planned destruction before starting the workflow; once dispatched, the
+workflow applies its plan automatically. After creating the HCP workspace,
+authenticate locally with `terraform login`, then run from `iac`:
+
+```powershell
+terraform init -migrate-state `
+  -backend-config="organization=<your-hcp-organization>" `
+  -backend-config="workspaces.name=<your-hcp-workspace>"
+```
+
+Keep Terraform state out of Git; it contains sensitive values. To retrieve the
+generated admin password without putting it in Actions logs, run
+`terraform output -raw bootstrap_admin_password` locally after authenticating
+to HCP Terraform. Local Docker Compose still uses PostgreSQL and persistent
+named volumes; those are separate from the ephemeral EC2 demo.
