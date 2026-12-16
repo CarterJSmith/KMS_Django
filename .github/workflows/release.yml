@@ -46,6 +46,7 @@ jobs:
       AWS_REGION: ${{ inputs.aws_region }}
       TF_VAR_aws_region: ${{ inputs.aws_region }}
       TF_VAR_availability_zone: ${{ inputs.availability_zone }}
+      TF_VAR_project_name: kms-django
 
     defaults:
       run:
@@ -68,7 +69,64 @@ jobs:
           terraform_version: 1.9.8
 
       - name: Terraform init
-        run: terraform init -input=false
+        run: terraform init -input=false -reconfigure
+
+      - name: Import existing demo resources if needed
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          vpc_id="$(aws ec2 describe-vpcs \
+            --filters "Name=isDefault,Values=true" \
+            --query 'Vpcs[0].VpcId' \
+            --output text)"
+          if [[ "$vpc_id" == "None" ]]; then
+            echo "::error::No default VPC found in the selected AWS region."
+            exit 1
+          fi
+
+          group_id="$(aws ec2 describe-security-groups \
+            --filters "Name=group-name,Values=${TF_VAR_project_name}-ec2" \
+                      "Name=vpc-id,Values=${vpc_id}" \
+            --query 'SecurityGroups[0].GroupId' \
+            --output text)"
+          if [[ "$group_id" != "None" ]]; then
+            terraform import -input=false aws_security_group.app "$group_id"
+
+            ingress_rule_id="$(aws ec2 describe-security-group-rules \
+              --filters "Name=group-id,Values=${group_id}" \
+              --query "SecurityGroupRules[?IsEgress==\`false\` && IpProtocol=='tcp' && FromPort==8000 && ToPort==8000 && CidrIpv4=='0.0.0.0/0'].SecurityGroupRuleId | [0]" \
+              --output text)"
+            if [[ "$ingress_rule_id" != "None" ]]; then
+              terraform import -input=false \
+                'aws_vpc_security_group_ingress_rule.app_http["0.0.0.0/0"]' \
+                "$ingress_rule_id"
+            fi
+
+            egress_rule_id="$(aws ec2 describe-security-group-rules \
+              --filters "Name=group-id,Values=${group_id}" \
+              --query "SecurityGroupRules[?IsEgress==\`true\` && IpProtocol=='-1' && CidrIpv4=='0.0.0.0/0'].SecurityGroupRuleId | [0]" \
+              --output text)"
+            if [[ "$egress_rule_id" != "None" ]]; then
+              terraform import -input=false \
+                aws_vpc_security_group_egress_rule.app_all \
+                "$egress_rule_id"
+            fi
+          fi
+
+          instance_ids="$(aws ec2 describe-instances \
+            --filters "Name=tag:Name,Values=${TF_VAR_project_name}-app" \
+                      "Name=instance-state-name,Values=pending,running,stopping,stopped" \
+            --query 'Reservations[].Instances[].InstanceId' \
+            --output text)"
+          if [[ "$instance_ids" != "None" && -n "$instance_ids" ]]; then
+            read -r -a existing_instances <<< "$instance_ids"
+            if [[ "${#existing_instances[@]}" -gt 1 ]]; then
+              echo "::error::More than one demo EC2 instance exists; remove extras before releasing."
+              exit 1
+            fi
+            terraform import -input=false aws_instance.app "${existing_instances[0]}"
+          fi
 
       - name: Terraform plan
         run: terraform plan -input=false

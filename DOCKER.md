@@ -136,25 +136,19 @@ not use it for sensitive data or real credentials.
 The `.github/workflows/build.yml` runs Django checks and tests, then publishes
 the Docker image on successful pushes to `IaC/main`. The manual
 `.github/workflows/release.yml` workflow applies Terraform and prints the EC2
-URL. It replaces the existing EC2 instance on subsequent releases so it pulls
-the current `latest` image when prior Terraform state is available;
-replacement deletes demo data.
+URL. It uses Terraform's local backend; no S3 bucket or HCP Terraform account
+is needed.
 
-The release workflow asks for AWS credentials as manual-dispatch inputs, then
-uses Terraform's local backend. No HCP Terraform account, token, organization,
-or workspace is required. The AWS credentials must allow the EC2 and VPC
-operations Terraform needs; Actions cannot bypass AWS permission restrictions.
+AWS credentials are supplied as manual-dispatch inputs and must allow the EC2
+and VPC operations Terraform needs. The workflow imports an existing
+`kms-django-ec2` security group and matching HTTP/egress rules, plus one
+existing app instance if present, before applying. This avoids the duplicate
+security-group error and replaces the instance on later runs. If multiple
+matching app instances exist, remove extras in AWS before rerunning.
 
-Terraform state is stored on the GitHub-hosted runner and is discarded when
-the job ends. The AWS resources are not removed when the job ends, so this is
-for a one-off demo run: a later run will not know about resources created by
-an earlier run and may fail or create duplicates. Use a persistent state
-backend or run Terraform from a machine that retains its local state if you
-need repeatable releases.
-
-Keep Terraform state out of Git; it contains sensitive values. The workflow
-prints the application URL and initial administrator username, but not the
-generated password. Since the runner-local state is discarded after the job,
-that password cannot be retrieved afterward. Local Docker Compose still uses
-PostgreSQL and persistent named volumes; those are separate from the
-ephemeral EC2 demo.
+Terraform state exists only on the GitHub runner and is discarded after the
+job. AWS resources remain after the job; the EC2 root disk is deleted when
+Terraform replaces or destroys the instance, so demo database data is not
+preserved. The generated administrator password is in the temporary state
+and cannot be retrieved after the runner is discarded. Local Docker Compose
+uses separate PostgreSQL and persistent named volumes.
