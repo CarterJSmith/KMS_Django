@@ -15,6 +15,10 @@ on:
         description: AWS session token
         required: true
         type: string
+      admin_password:
+        description: Password for the demo superuser "admin" (8+ characters)
+        required: true
+        type: string
       aws_region:
         description: AWS region
         required: true
@@ -29,112 +33,60 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: terraform-release-demo
-  cancel-in-progress: false
-
 jobs:
   terraform:
-    name: Apply Terraform infrastructure
+    name: Start demo with Terraform
     runs-on: ubuntu-latest
     environment: demo
     env:
       AWS_ACCESS_KEY_ID: ${{ inputs.aws_access_key_id }}
       AWS_SECRET_ACCESS_KEY: ${{ inputs.aws_secret_access_key }}
       AWS_SESSION_TOKEN: ${{ inputs.aws_session_token }}
-      AWS_DEFAULT_REGION: ${{ inputs.aws_region }}
       AWS_REGION: ${{ inputs.aws_region }}
       TF_VAR_aws_region: ${{ inputs.aws_region }}
       TF_VAR_availability_zone: ${{ inputs.availability_zone }}
-      TF_VAR_project_name: kms-django
+      TF_VAR_admin_password: ${{ inputs.admin_password }}
+      TF_VAR_demo_id: run${{ github.run_number }}
 
     defaults:
       run:
         working-directory: iac
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Mask temporary AWS credentials
-        shell: bash
+      - name: Mask secrets
+        working-directory: .
         run: |
           echo "::add-mask::${AWS_ACCESS_KEY_ID}"
           echo "::add-mask::${AWS_SECRET_ACCESS_KEY}"
           echo "::add-mask::${AWS_SESSION_TOKEN}"
+          echo "::add-mask::${TF_VAR_admin_password}"
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.9.8
+          terraform_wrapper: false
 
       - name: Terraform init
-        run: terraform init -input=false -reconfigure
-
-      - name: Import existing demo resources if needed
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          vpc_id="$(aws ec2 describe-vpcs \
-            --filters "Name=isDefault,Values=true" \
-            --query 'Vpcs[0].VpcId' \
-            --output text)"
-          if [[ "$vpc_id" == "None" ]]; then
-            echo "::error::No default VPC found in the selected AWS region."
-            exit 1
-          fi
-
-          group_id="$(aws ec2 describe-security-groups \
-            --filters "Name=group-name,Values=${TF_VAR_project_name}-ec2" \
-                      "Name=vpc-id,Values=${vpc_id}" \
-            --query 'SecurityGroups[0].GroupId' \
-            --output text)"
-          if [[ "$group_id" != "None" ]]; then
-            terraform import -input=false aws_security_group.app "$group_id"
-
-            ingress_rule_id="$(aws ec2 describe-security-group-rules \
-              --filters "Name=group-id,Values=${group_id}" \
-              --query "SecurityGroupRules[?IsEgress==\`false\` && IpProtocol=='tcp' && FromPort==8000 && ToPort==8000 && CidrIpv4=='0.0.0.0/0'].SecurityGroupRuleId | [0]" \
-              --output text)"
-            if [[ "$ingress_rule_id" != "None" ]]; then
-              terraform import -input=false \
-                'aws_vpc_security_group_ingress_rule.app_http["0.0.0.0/0"]' \
-                "$ingress_rule_id"
-            fi
-
-            egress_rule_id="$(aws ec2 describe-security-group-rules \
-              --filters "Name=group-id,Values=${group_id}" \
-              --query "SecurityGroupRules[?IsEgress==\`true\` && IpProtocol=='-1' && CidrIpv4=='0.0.0.0/0'].SecurityGroupRuleId | [0]" \
-              --output text)"
-            if [[ "$egress_rule_id" != "None" ]]; then
-              terraform import -input=false \
-                aws_vpc_security_group_egress_rule.app_all \
-                "$egress_rule_id"
-            fi
-          fi
-
-          instance_ids="$(aws ec2 describe-instances \
-            --filters "Name=tag:Name,Values=${TF_VAR_project_name}-app" \
-                      "Name=instance-state-name,Values=pending,running,stopping,stopped" \
-            --query 'Reservations[].Instances[].InstanceId' \
-            --output text)"
-          if [[ "$instance_ids" != "None" && -n "$instance_ids" ]]; then
-            read -r -a existing_instances <<< "$instance_ids"
-            if [[ "${#existing_instances[@]}" -gt 1 ]]; then
-              echo "::error::More than one demo EC2 instance exists; remove extras before releasing."
-              exit 1
-            fi
-            terraform import -input=false aws_instance.app "${existing_instances[0]}"
-          fi
-
-      - name: Terraform plan
-        run: terraform plan -input=false
+        run: terraform init -input=false
 
       - name: Terraform apply
-        run: terraform apply -input=false --auto-approve
+        run: terraform apply -input=false -auto-approve
 
-      - name: Print deployment details
+      - name: Print demo details
         run: |
-          echo "Application URL: $(terraform output -raw app_url)"
-          echo "Initial administrator: $(terraform output -raw bootstrap_admin_username)"
+          url="$(terraform output -raw app_url)"
+          user="$(terraform output -raw admin_username)"
+          instance="$(terraform output -raw ec2_instance_id)"
+          {
+            echo "## Demo is starting"
+            echo ""
+            echo "- URL: $url (allow 2-3 minutes for the instance to boot)"
+            echo "- Username: \`$user\`"
+            echo "- Password: the one you entered when starting this run"
+            echo "- EC2 instance: \`$instance\` (tagged \`kms-django-${TF_VAR_demo_id}\`; terminate it and its security group in the AWS console when done)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"
