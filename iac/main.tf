@@ -17,6 +17,24 @@ provider "aws" {
   region = var.aws_region
 }
 
+locals {
+  # Unique per run so a new demo never collides with an older one.
+  name = "${var.project_name}-${var.demo_id}"
+
+  # Written to an env file on the instance. Base64 keeps any character in the
+  # admin password from breaking the shell script.
+  app_env = <<-EOT
+    SECRET_KEY=${random_password.django_secret_key.result}
+    DEBUG=False
+    USE_EPHEMERAL_SQLITE=True
+    SECURE_COOKIES=False
+    ALLOWED_HOSTS=*
+    BOOTSTRAP_ADMIN_USERNAME=${var.admin_username}
+    BOOTSTRAP_ADMIN_EMAIL=admin@example.invalid
+    BOOTSTRAP_ADMIN_PASSWORD=${var.admin_password}
+  EOT
+}
+
 data "aws_vpc" "default" {
   default = true
 }
@@ -25,11 +43,6 @@ data "aws_subnets" "default" {
   filter {
     name   = "vpc-id"
     values = [data.aws_vpc.default.id]
-  }
-
-  filter {
-    name   = "state"
-    values = ["available"]
   }
 
   filter {
@@ -46,16 +59,6 @@ data "aws_ami" "amazon_linux" {
     name   = "name"
     values = ["al2023-ami-2023.*-kernel-*-x86_64"]
   }
-
-  filter {
-    name   = "architecture"
-    values = ["x86_64"]
-  }
-
-  filter {
-    name   = "state"
-    values = ["available"]
-  }
 }
 
 resource "random_password" "django_secret_key" {
@@ -63,35 +66,29 @@ resource "random_password" "django_secret_key" {
   special = false
 }
 
-resource "random_password" "bootstrap_admin" {
-  length  = 32
-  special = false
-}
-
 resource "aws_security_group" "app" {
-  name        = "${var.project_name}-ec2"
+  name_prefix = "${local.name}-"
   description = "Public access to the Django demo on EC2."
   vpc_id      = data.aws_vpc.default.id
 
-  tags = {
-    Name = "${var.project_name}-ec2"
+  ingress {
+    description = "Django web traffic"
+    from_port   = var.app_port
+    to_port     = var.app_port
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
   }
-}
 
-resource "aws_vpc_security_group_ingress_rule" "app_http" {
-  for_each          = toset(var.allowed_cidr_blocks)
-  security_group_id = aws_security_group.app.id
-  cidr_ipv4         = each.value
-  from_port         = var.app_port
-  to_port           = var.app_port
-  ip_protocol       = "tcp"
-  description       = "Django web traffic"
-}
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
 
-resource "aws_vpc_security_group_egress_rule" "app_all" {
-  security_group_id = aws_security_group.app.id
-  cidr_ipv4         = "0.0.0.0/0"
-  ip_protocol       = "-1"
+  tags = {
+    Name = local.name
+  }
 }
 
 resource "aws_instance" "app" {
@@ -100,13 +97,6 @@ resource "aws_instance" "app" {
   subnet_id                   = sort(data.aws_subnets.default.ids)[0]
   vpc_security_group_ids      = [aws_security_group.app.id]
   associate_public_ip_address = true
-  user_data_replace_on_change = true
-
-  root_block_device {
-    volume_size           = 8
-    volume_type           = "gp3"
-    delete_on_termination = true
-  }
 
   user_data = <<-EOT
     #!/bin/bash
@@ -115,24 +105,21 @@ resource "aws_instance" "app" {
     dnf install -y docker
     systemctl enable --now docker
 
-    docker pull '${var.app_image}'
+    set +x
+    echo '${base64encode(local.app_env)}' | base64 -d > /root/kms.env
+    chmod 600 /root/kms.env
+    set -x
+
     docker run --detach \
       --name kms-django \
       --restart unless-stopped \
       --publish '${var.app_port}:${var.app_port}' \
-      --env 'SECRET_KEY=${random_password.django_secret_key.result}' \
-      --env 'DEBUG=False' \
-      --env 'USE_EPHEMERAL_SQLITE=True' \
-      --env 'SECURE_COOKIES=False' \
-      --env 'ALLOWED_HOSTS=*' \
-      --env 'BOOTSTRAP_ADMIN_USERNAME=${var.bootstrap_admin_username}' \
-      --env 'BOOTSTRAP_ADMIN_EMAIL=${var.bootstrap_admin_email}' \
-      --env 'BOOTSTRAP_ADMIN_PASSWORD=${random_password.bootstrap_admin.result}' \
+      --env-file /root/kms.env \
       '${var.app_image}' \
       sh -c 'python manage.py migrate --noinput && python manage.py create_default_admin && exec gunicorn --bind=0.0.0.0:${var.app_port} --workers=3 --access-logfile=- --error-logfile=- core.wsgi:application'
   EOT
 
   tags = {
-    Name = "${var.project_name}-app"
+    Name = local.name
   }
 }
